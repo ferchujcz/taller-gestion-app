@@ -53,7 +53,7 @@ class Vehiculo(Base):
     __tablename__ = "vehiculos"
     id = Column(Integer, primary_key=True, index=True)
     taller_id = Column(Integer, ForeignKey("talleres.id"), default=1)
-    patente = Column(String, unique=True, index=True)
+    patente = Column(String, index=True)
     marca = Column(String)
     modelo = Column(String)
     anio = Column(Integer, nullable=True) # <--- NUEVO CAMPO AÑO
@@ -123,7 +123,7 @@ class Empleado(Base):
     id = Column(Integer, primary_key=True, index=True)
     taller_id = Column(Integer, ForeignKey("talleres.id"), default=1)
     nombre = Column(String)
-    documento = Column(String, unique=True, index=True) # Este número se usará para generar el QR
+    documento = Column(String, index=True) # Este número se usará para generar el QR
     puesto = Column(String, nullable=True) # Ej: "Mecánico Senior", "Administrativo"
     activo = Column(Boolean, default=True) # Para dar de baja sin borrar
 
@@ -135,7 +135,7 @@ class RegistroAsistencia(Base):
     id = Column(Integer, primary_key=True, index=True)
     taller_id = Column(Integer, ForeignKey("talleres.id"), default=1)
     empleado_id = Column(Integer, ForeignKey("empleados.id"))
-    fecha = Column(Date, default=datetime.utcnow().date())
+    fecha = Column(Date, default=lambda: datetime.utcnow().date())
     hora_entrada = Column(DateTime, default=datetime.utcnow)
     hora_salida = Column(DateTime, nullable=True)
     segundos_trabajados = Column(Integer, default=0) # Para cálculos rápidos de horas
@@ -181,4 +181,4 @@ class Inventario(Base):
     stock_minimo = Column(Integer, default=5)
     precio_costo = Column(Float, default=0.0)
     precio_venta = Column(Float, default=0.0)
-    taller_id = Column(Integer, ForeignKey("talleres.id"))
+    taller_id = Column(Integer, ForeignKey("talleres.id"), default=1)

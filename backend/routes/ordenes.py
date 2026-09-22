@@ -5,7 +5,7 @@ from backend import models, schemas
 import datetime
 from backend.models import OrdenTrabajo, DetalleOrden, Vehiculo, Tarea, Empleado
 from backend.schemas import TareaCreate, TareaUpdateEstado 
-from backend.dependencies import obtener_taller_actual
+from backend.dependencies import obtener_taller_actual, obtener_taller_opcional
 
 router = APIRouter()
 
@@ -51,22 +51,28 @@ def actualizar_orden(orden_id: int, datos: dict, db: Session = Depends(get_db), 
 
 # 3. EL ENDPOINT DEL CÓDIGO QR (Lo usa el celular del mecánico)
 @router.get("/ordenes/qr/{nombre_box}")
-def leer_qr_box(nombre_box: str, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
-    orden = db.query(models.OrdenTrabajo).filter(
+def leer_qr_box(nombre_box: str, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    query = db.query(models.OrdenTrabajo).filter(
         models.OrdenTrabajo.ubicacion == nombre_box,
-        models.OrdenTrabajo.estado == "En Box",
-        models.OrdenTrabajo.taller_id == taller_actual
-    ).first()
+        models.OrdenTrabajo.estado == "En Box"
+    )
+    if taller_actual:
+        query = query.filter(models.OrdenTrabajo.taller_id == taller_actual)
+    orden = query.order_by(models.OrdenTrabajo.id.desc()).first()
 
     if not orden:
         raise HTTPException(status_code=404, detail=f"El {nombre_box} está vacío o el vehículo no está en estado 'En Box'")
     
+    patente = orden.vehiculo.patente if orden.vehiculo else "S/D"
+    marca_modelo = f"{orden.vehiculo.marca} {orden.vehiculo.modelo}" if orden.vehiculo else "Vehículo en Box"
+    dueño = orden.vehiculo.dueño.nombre if orden.vehiculo and orden.vehiculo.dueño else "Cliente General"
+
     return {
         "id_orden": orden.id,
         "falla": orden.descripcion_falla,
-        "vehiculo": f"{orden.vehiculo.marca} {orden.vehiculo.modelo}",
-        "patente": orden.vehiculo.patente,
-        "dueño": orden.vehiculo.dueño.nombre
+        "vehiculo": marca_modelo,
+        "patente": patente,
+        "dueño": dueño
     }
 
 # 4. Obtener TODAS las órdenes para el tablero visual y cálculos de métricas
@@ -76,19 +82,23 @@ def obtener_ordenes(db: Session = Depends(get_db), taller_actual: int = Depends(
     
     resultado = []
     for orden in ordenes:
+        patente = orden.vehiculo.patente if orden.vehiculo else "S/D"
+        desc = f"{orden.vehiculo.marca} {orden.vehiculo.modelo}" if orden.vehiculo else "S/D"
+        dueño = orden.vehiculo.dueño.nombre if orden.vehiculo and orden.vehiculo.dueño else "S/D"
         resultado.append({
             "id": orden.id,
             "estado": orden.estado,
             "ubicacion": orden.ubicacion or "Sin asignar",
             "falla": orden.descripcion_falla,
-            "patente": orden.vehiculo.patente,
+            "patente": patente,
             "vehiculo_id": orden.vehiculo_id, 
-            "vehiculo_desc": f"{orden.vehiculo.marca} {orden.vehiculo.modelo}",
-            "dueño": orden.vehiculo.dueño.nombre,
+            "vehiculo_desc": desc,
+            "dueño": dueño,
             "fecha_ingreso": orden.fecha_ingreso,
             "fecha_terminado": orden.fecha_terminado
         })
     return resultado
+
 
 # =====================================================================
 # RUTAS DE LOS REPUESTOS Y MANO DE OBRA (Presupuesto)
@@ -130,38 +140,6 @@ def borrar_detalle(detalle_id: int, db: Session = Depends(get_db), taller_actual
     return {"mensaje": "Detalle eliminado correctamente"}
 
 # ==========================================
-# RUTAS DEL TURNERO MENSUAL (Espejo por si tu JS apunta acá)
-# ==========================================
-
-@router.post("/turnos/")
-def crear_turno(turno: schemas.TurnoCreate, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
-    nuevo_turno = models.Turno(
-        taller_id=taller_actual,
-        fecha_hora=turno.fecha_hora,
-        cliente_nombre=turno.cliente_nombre,
-        vehiculo=turno.vehiculo,
-        motivo=turno.motivo,
-        estado=turno.estado
-    )
-    db.add(nuevo_turno)
-    db.commit()
-    db.refresh(nuevo_turno)
-    return nuevo_turno
-
-@router.get("/turnos/")
-def obtener_turnos(db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
-    return db.query(models.Turno).filter(models.Turno.taller_id == taller_actual).all()
-
-@router.put("/turnos/{turno_id}")
-def actualizar_estado_turno(turno_id: int, datos: dict, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
-    turno = db.query(models.Turno).filter(models.Turno.id == turno_id, models.Turno.taller_id == taller_actual).first()
-    if turno and 'estado' in datos:
-        turno.estado = datos['estado']
-        db.commit()
-        db.refresh(turno)
-    return turno
-
-# ==========================================
 # CAJA Y CUENTAS CORRIENTES (COBRO SEGURO)
 # ==========================================
 @router.post("/ordenes/{orden_id}/cobrar")
@@ -170,7 +148,7 @@ def cobrar_orden_seguro(orden_id: int, datos: dict, db: Session = Depends(get_db
     if not orden:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
     
-    monto = datos.get('monto', 0)
+    monto = float(datos.get('monto', 0))
     metodo = datos.get('metodo_pago', 'Efectivo')
 
     orden.estado = 'Entregado'
@@ -178,18 +156,20 @@ def cobrar_orden_seguro(orden_id: int, datos: dict, db: Session = Depends(get_db
 
     if metodo == 'Fiado':
         if orden.vehiculo and orden.vehiculo.dueño:
-            orden.vehiculo.dueño.saldo_deudor += monto
-
-    nuevo_mov = models.MovimientoCaja(
-        taller_id=taller_actual,
-        tipo='INGRESO',
-        metodo_pago=metodo,
-        monto=monto,
-        motivo=f"Cobro Orden #{orden.id} - {orden.vehiculo.patente}",
-        orden_id=orden.id
-    )
+            orden.vehiculo.dueño.saldo_deuda = (orden.vehiculo.dueño.saldo_deuda or 0.0) + monto
+            orden.vehiculo.dueño.saldo_deudor = orden.vehiculo.dueño.saldo_deuda
+    else:
+        patente = orden.vehiculo.patente if orden.vehiculo else ""
+        nuevo_mov = models.MovimientoCaja(
+            taller_id=taller_actual,
+            tipo='INGRESO',
+            metodo_pago=metodo,
+            monto=monto,
+            motivo=f"Cobro Orden #{orden.id} - {patente}".strip(" -"),
+            orden_id=orden.id
+        )
+        db.add(nuevo_mov)
     
-    db.add(nuevo_mov)
     db.commit()
     return {"mensaje": "Cobro exitoso y registrado."}
 
@@ -209,26 +189,40 @@ def crear_tarea(datos: TareaCreate, db: Session = Depends(get_db), taller_actual
     return {"mensaje": "Tarea asignada con éxito"}
 
 @router.get("/tareas/", tags=["Tablero Tareas"])
-def obtener_todas_las_tareas(db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
-    tareas = db.query(Tarea).filter(Tarea.taller_id == taller_actual).all()
+def obtener_todas_las_tareas(empleado_id: int = None, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    query = db.query(Tarea)
+    if taller_actual:
+        query = query.filter(Tarea.taller_id == taller_actual)
+    elif empleado_id:
+        query = query.filter(Tarea.empleado_id == empleado_id)
+    tareas = query.all()
     resultado = []
     for t in tareas:
+        patente = t.orden.vehiculo.patente if t.orden and t.orden.vehiculo else ""
+        marca_modelo = f"{t.orden.vehiculo.marca} {t.orden.vehiculo.modelo}" if t.orden and t.orden.vehiculo else "Desconocido"
+        vehiculo_full = f"{patente} - {marca_modelo}".strip(" -") if patente else marca_modelo
         resultado.append({
             "id": t.id,
+            "orden_id": t.orden_id,
+            "empleado_id": t.empleado_id,
             "descripcion": t.descripcion,
             "estado": t.estado,
             "mecanico": t.empleado.nombre if t.empleado else "Sin Asignar",
-            "vehiculo": f"{t.orden.vehiculo.marca} {t.orden.vehiculo.modelo}" if t.orden and t.orden.vehiculo else "Desconocido",
-            "box": t.orden.ubicacion
+            "vehiculo": vehiculo_full,
+            "patente": patente,
+            "box": t.orden.ubicacion if t.orden else "General"
         })
     return resultado
 
 @router.put("/tareas/{tarea_id}", tags=["Tablero Tareas"])
-def actualizar_estado_tarea(tarea_id: int, datos: TareaUpdateEstado, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
-    tarea = db.query(Tarea).filter(Tarea.id == tarea_id, Tarea.taller_id == taller_actual).first()
+def actualizar_estado_tarea(tarea_id: int, datos: TareaUpdateEstado, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    query = db.query(Tarea).filter(Tarea.id == tarea_id)
+    if taller_actual:
+        query = query.filter(Tarea.taller_id == taller_actual)
+    tarea = query.first()
     if not tarea:
         raise HTTPException(status_code=404, detail="Tarea no encontrada")
 
     tarea.estado = datos.estado
     db.commit()
-    return {"mensaje": f"Tarea marcada como {datos.estado}"}
+    return {"mensaje": f"Tarea marcada como {datos.estado}"}

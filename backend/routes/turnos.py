@@ -1,23 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from backend.database import get_db
-from backend import models, schemas
 from pydantic import BaseModel
 from typing import Optional
-
-router = APIRouter()
-
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend import models, schemas
 from backend.dependencies import obtener_taller_actual
-from pydantic import BaseModel
 
-router = APIRouter()
+router = APIRouter(tags=["Agenda y Turnos"])
 
 class EstadoTurnoUpdate(BaseModel):
     estado: str
+
 
 @router.get("/turnos/", response_model=list[schemas.TurnoResponse], tags=["Agenda y Turnos"])
 def obtener_turnos(db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):

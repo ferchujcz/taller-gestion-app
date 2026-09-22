@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime
 
@@ -6,7 +6,7 @@ from datetime import datetime
 class RegistroSaaS(BaseModel):
     nombre_taller: str
     telefono_taller: str
-    email_admin: EmailStr
+    email_admin: str
     password_admin: str
     codigo_afiliado: Optional[str] = None # Opcional, por si vienen sin código
     

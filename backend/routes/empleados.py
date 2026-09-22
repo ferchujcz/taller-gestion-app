@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from backend.database import SessionLocal
 from backend import models, schemas
 from datetime import datetime
-from backend.dependencies import obtener_taller_actual
+from backend.dependencies import obtener_taller_actual, obtener_taller_opcional
 
 router = APIRouter()
 
@@ -31,6 +31,7 @@ def crear_empleado(empleado: schemas.EmpleadoCreate, db: Session = Depends(get_d
 def obtener_empleados(db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
     return db.query(models.Empleado).filter(models.Empleado.taller_id == taller_actual).all()
 
+@router.put("/empleados/{empleado_id}")
 @router.put("/{empleado_id}")
 def editar_empleado(empleado_id: int, empleado: schemas.EmpleadoCreate, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
     emp = db.query(models.Empleado).filter(models.Empleado.id == empleado_id, models.Empleado.taller_id == taller_actual).first()
@@ -42,6 +43,7 @@ def editar_empleado(empleado_id: int, empleado: schemas.EmpleadoCreate, db: Sess
         db.refresh(emp)
     return emp
 
+@router.delete("/empleados/{empleado_id}")
 @router.delete("/{empleado_id}")
 def eliminar_empleado(empleado_id: int, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
     emp = db.query(models.Empleado).filter(models.Empleado.id == empleado_id, models.Empleado.taller_id == taller_actual).first()
@@ -51,17 +53,23 @@ def eliminar_empleado(empleado_id: int, db: Session = Depends(get_db), taller_ac
     return {"status": "ok"}
 
 @router.post("/asistencia/fichar")
-def registrar_fichada(fichada: schemas.RegistroAsistenciaCreate, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
-    empleado = db.query(models.Empleado).filter(models.Empleado.documento == fichada.documento, models.Empleado.taller_id == taller_actual).first()
-    if not empleado:
-        raise HTTPException(status_code=404, detail="Empleado no encontrado")
+def registrar_fichada(fichada: schemas.RegistroAsistenciaCreate, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    # Si viene con token de taller, buscamos en ese taller; si viene del QR del celular, buscamos al empleado por DNI
+    if taller_actual:
+        empleado = db.query(models.Empleado).filter(models.Empleado.documento == fichada.documento, models.Empleado.taller_id == taller_actual).first()
+    else:
+        empleado = db.query(models.Empleado).filter(models.Empleado.documento == fichada.documento, models.Empleado.activo == True).first()
         
+    if not empleado:
+        raise HTTPException(status_code=404, detail="Empleado no encontrado con ese DNI")
+        
+    taller_id_empleado = empleado.taller_id
     ahora = datetime.utcnow()
     fecha_hoy = ahora.date()
     
     fichada_abierta = db.query(models.RegistroAsistencia).filter(
         models.RegistroAsistencia.empleado_id == empleado.id,
-        models.RegistroAsistencia.taller_id == taller_actual,
+        models.RegistroAsistencia.taller_id == taller_id_empleado,
         models.RegistroAsistencia.fecha == fecha_hoy,
         models.RegistroAsistencia.hora_salida == None
     ).first()
@@ -72,12 +80,22 @@ def registrar_fichada(fichada: schemas.RegistroAsistenciaCreate, db: Session = D
         fichada_abierta.segundos_trabajados = int(diferencia.total_seconds())
         db.commit()
         horas_trabajadas = round(fichada_abierta.segundos_trabajados / 3600, 2)
-        return {"status": "success", "mensaje": f"Salida registrada para {empleado.nombre}. Horas trabajadas hoy: {horas_trabajadas}"}
+        return {
+            "status": "success", 
+            "mensaje": f"Salida registrada para {empleado.nombre}. Horas trabajadas hoy: {horas_trabajadas}",
+            "empleado_id": empleado.id,
+            "empleado_nombre": empleado.nombre
+        }
     else:
-        nueva_entrada = models.RegistroAsistencia(taller_id=taller_actual, empleado_id=empleado.id, fecha=fecha_hoy, hora_entrada=ahora)
+        nueva_entrada = models.RegistroAsistencia(taller_id=taller_id_empleado, empleado_id=empleado.id, fecha=fecha_hoy, hora_entrada=ahora)
         db.add(nueva_entrada)
         db.commit()
-        return {"status": "success", "mensaje": f"Entrada registrada para {empleado.nombre}"}
+        return {
+            "status": "success", 
+            "mensaje": f"Entrada registrada para {empleado.nombre}",
+            "empleado_id": empleado.id,
+            "empleado_nombre": empleado.nombre
+        }
 
 @router.get("/asistencia/presentes")
 def obtener_empleados_presentes(db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):

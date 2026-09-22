@@ -2,9 +2,11 @@
 document.addEventListener("DOMContentLoaded", function() {
     // Buscamos la llave de acceso en la memoria del navegador
     const tokenAcceso = localStorage.getItem("token");
+    const urlParams = new URLSearchParams(window.location.search);
+    const esMovilOInvitado = urlParams.get('box') || urlParams.get('fichar') || urlParams.get('tv');
     
-    // Si no hay llave, y no estamos ya en la pantalla de login, lo pateamos
-    if (!tokenAcceso && !window.location.href.includes("login.html")) {
+    // Si no hay llave, y no es vista móvil ni pantalla de login, lo pateamos
+    if (!tokenAcceso && !esMovilOInvitado && !window.location.href.includes("login.html")) {
         console.warn("Acceso denegado. Redirigiendo al login...");
         window.location.href = "login.html"; 
     }
@@ -24,7 +26,10 @@ window.fetch = async function(url, options = {}) {
     
     try {
         const response = await originalFetch(url, options);
-        if (response.status === 401 && !window.location.href.includes("login.html")) {
+        const urlParams = new URLSearchParams(window.location.search);
+        const esMovilOInvitado = urlParams.get('box') || urlParams.get('fichar') || urlParams.get('tv');
+        
+        if (response.status === 401 && !esMovilOInvitado && !window.location.href.includes("login.html")) {
             console.warn("Sesión expirada o no iniciada. Redirigiendo al login...");
             window.location.href = "login.html";
             return response;
@@ -34,6 +39,7 @@ window.fetch = async function(url, options = {}) {
         throw error;
     }
 };
+
 
 // Función extra: Botón para Cerrar Sesión
 function cerrarSesion() {
@@ -84,6 +90,7 @@ function mostrarNotificacion(mensaje, tipo = "info") {
             document.getElementById('app-escritorio').style.display = 'none'; 
             document.getElementById('pantalla-mecanico').style.display = 'flex'; 
             document.getElementById('mecanico_nombre_box').innerText = boxAsignado; 
+            cargarInventario(); // Carga el inventario para que el mecánico pueda descontar repuestos
             try { 
                 const res = await fetch('/api/ordenes/'); 
                 const ordenes = await res.json(); 
@@ -427,19 +434,22 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                 else if (orden.estado === 'Terminado') { cTerm++; html += `<button class=\"btn-success\" style=\"width:100%; padding:10px; background-color: var(--dark);\" onclick=\"abrirModalCobrar(${orden.id}, '${orden.patente}')\"><i class=\"ph ph-currency-circle-dollar\"></i> Cobrar y Entregar</button></div>`; document.getElementById('col_terminado').innerHTML += html; }
             });
             
-            document.getElementById('dash-espera').innerText = cEspera; document.getElementById('dash-box').innerText = cBox; document.getElementById('dash-terminados').innerText = cTerm; document.getElementById('dash-autos-mes').innerText = autosDelMes;
-        } catch(e){}
+            const elEspera = document.getElementById('dash-espera'); if(elEspera) elEspera.innerText = cEspera;
+            const elBox = document.getElementById('dash-box'); if(elBox) elBox.innerText = cBox;
+            const elTerm = document.getElementById('dash-terminados'); if(elTerm) elTerm.innerText = cTerm;
+            const elMes = document.getElementById('dash-autos-mes'); if(elMes) elMes.innerText = autosDelMes;
+        } catch(e){ console.warn("Aviso en renderizado de tablero:", e); }
         calcularMetricasAvanzadas();
     }
     // Captura el valor del botón de combustible seleccionado
     function guardarIngresoConCombustible() {
-        const seleccion = document.querySelector('input[name="nivel_comb"]:checked').value;
-        document.getElementById('rec_combustible').value = seleccion;
+        const seleccion = document.querySelector('input[name="nivel_comb"]:checked');
+        if (seleccion) document.getElementById('rec_combustible').value = seleccion.value;
         
-        // Llama a tu función original
+        // Llama a la función unificada de ingreso
         guardarIngreso(); 
     }
-    // 2. CORRECCIÓN DEL AÑO NULL EN LA RECEPCIÓN
+    // 2. RECEPCIÓN UNIFICADA (Guarda Vehículo y crea Orden en 1 solo paso)
     async function guardarIngreso() { 
         try {
             let id_dueno = document.getElementById('cliente_id').value; 
@@ -453,15 +463,43 @@ function mostrarNotificacion(mensaje, tipo = "info") {
             if (!id_dueno) { mostrarNotificacion("⚠️ Debe seleccionar un Cliente Existente o escribir uno Nuevo.", "error"); return; } 
             
             const anioForm = document.getElementById('anio').value; 
-            const anioValidado = anioForm ? parseInt(anioForm) : 0; // Evita el error Null enviando un 0 si está vacío
+            const anioValidado = anioForm ? parseInt(anioForm) : null;
 
-            const resV = await fetch('/api/vehiculos/', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ patente: document.getElementById('patente').value.toUpperCase(), marca: document.getElementById('recepcion_marca').value, modelo: document.getElementById('recepcion_modelo').value, anio: anioValidado, cliente_id: parseInt(id_dueno)}) }); 
+            const resV = await fetch('/api/vehiculos/', { 
+                method: 'POST', 
+                headers: {'Content-Type': 'application/json'}, 
+                body: JSON.stringify({ 
+                    patente: document.getElementById('patente').value.toUpperCase(), 
+                    marca: document.getElementById('recepcion_marca').value, 
+                    modelo: document.getElementById('recepcion_modelo').value, 
+                    anio: anioValidado, 
+                    cliente_id: parseInt(id_dueno)
+                }) 
+            }); 
             if (!resV.ok) throw new Error(await resV.text());
-            
+            const vehiculoCreado = await resV.json();
+
+            // 3. Crear automáticamente la Orden de Trabajo con el Checklist
+            const combustible = document.getElementById('rec_combustible').value || "Lleno";
+            const detalles = document.getElementById('rec_detalles').value.trim() || "Ingreso a taller / Revisión general";
+
+            const resO = await fetch('/api/ordenes/', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    vehiculo_id: parseInt(vehiculoCreado.id),
+                    descripcion_falla: detalles,
+                    nivel_combustible: combustible,
+                    detalles_ingreso: detalles
+                })
+            });
+
             document.getElementById('formVehiculo').reset(); 
+            document.getElementById('rec_detalles').value = '';
             cargarDatosGlobales(); 
-            mostrarNotificacion("✅ Vehículo ingresado correctamente a Recepción.", "exito"); 
-        } catch(e) { mostrarNotificacion("Error al guardar vehículo", "error"); }
+            cargarTablero();
+            mostrarNotificacion("✅ Vehículo ingresado y listo en 'En Espera'.", "exito"); 
+        } catch(e) { mostrarNotificacion("Error al guardar: " + e.message, "error"); }
     }
 
     document.getElementById('formOrden').addEventListener('submit', async (e) => { 
@@ -708,70 +746,108 @@ function mostrarNotificacion(mensaje, tipo = "info") {
     // PANEL INTERACTIVO DE TAREAS PARA EMPLEADOS
     let mecanicoLogueadoId = null;
 
+    // Funciones para teclado numérico táctil de fichada
+    function agregarDigitoDni(num) {
+        const input = document.getElementById('fichada_movil_dni');
+        if (input) {
+            input.value += num;
+        }
+    }
+    function borrarDigitoDni() {
+        const input = document.getElementById('fichada_movil_dni');
+        if (input && input.value.length > 0) {
+            input.value = input.value.slice(0, -1);
+        }
+    }
+    function limpiarDni() {
+        const input = document.getElementById('fichada_movil_dni');
+        if (input) input.value = '';
+    }
+
     async function procesarFichadaMovil() { 
-        const dni = document.getElementById('fichada_movil_dni').value; 
-        if (!dni) return; 
+        const inputDni = document.getElementById('fichada_movil_dni');
+        const dni = inputDni ? inputDni.value.trim() : ''; 
+        if (!dni) {
+            mostrarNotificacion("Por favor ingrese su número de DNI", "error");
+            return;
+        } 
         try { 
-            const res = await fetch('/api/asistencia/fichar', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ documento: dni }) }); 
+            const res = await fetch('/api/asistencia/fichar', { 
+                method: 'POST', 
+                headers: {'Content-Type': 'application/json'}, 
+                body: JSON.stringify({ documento: dni }) 
+            }); 
             const data = await res.json(); 
             if (res.ok) { 
                 mostrarNotificacion(data.mensaje, "exito"); 
-                document.getElementById('fichada_movil_dni').value = ''; 
+                if (inputDni) inputDni.value = ''; 
                 
-                try {
-                    const resEmp = await fetch('/api/empleados/');
-                    const empleados = await resEmp.json();
-                    const mecanico = empleados.find(e => e.documento == dni); 
-                    
-                    if (mecanico) {
-                        mecanicoLogueadoId = mecanico.id; 
-                        await recargarTareasMecanicoFichada(); // Carga las tarjetas interactivas
-                    }
-                } catch(err) { console.warn("No se pudieron cargar las tareas del mecánico."); }
+                if (data.empleado_id) {
+                    mecanicoLogueadoId = data.empleado_id;
+                    await recargarTareasMecanicoFichada();
+                } else {
+                    try {
+                        const resEmp = await fetch('/api/empleados/');
+                        if (resEmp.ok) {
+                            const empleados = await resEmp.json();
+                            const mecanico = empleados.find(e => e.documento == dni); 
+                            if (mecanico) {
+                                mecanicoLogueadoId = mecanico.id; 
+                                await recargarTareasMecanicoFichada();
+                            }
+                        }
+                    } catch(err) { console.warn("No se pudieron cargar las tareas del mecánico."); }
+                }
             } else { 
-                mostrarNotificacion("Error: " + data.detail, "error"); 
+                mostrarNotificacion("Error: " + (data.detail || "No se pudo registrar"), "error"); 
             } 
         } catch(e) { 
-            mostrarNotificacion("Error de conexión.", "error"); 
+            mostrarNotificacion("Error de conexión con el servidor.", "error"); 
         } 
     }
 
     async function recargarTareasMecanicoFichada() {
         if(!mecanicoLogueadoId) return;
-        const resTar = await fetch('/api/tareas/');
-        const tareas = await resTar.json();
-        const misTareas = tareas.filter(t => t.empleado_id == mecanicoLogueadoId && t.estado !== 'Terminada');
-        
-        const panel = document.getElementById('fichada_panel_tareas');
-        const lista = document.getElementById('fichada_lista_tareas');
-        lista.innerHTML = '';
-        
-        if (misTareas.length > 0) {
-            misTareas.forEach(t => {
-                const vehiculoStr = t.vehiculo || 'Vehículo en Taller';
-                const boxStr = t.box || 'General';
-                // Lógica de botones
-                const txtBtn = t.estado === 'Pendiente' ? 'Iniciar Trabajo' : 'Terminar Tarea';
-                const btnClase = t.estado === 'Pendiente' ? 'btn-primary' : 'btn-success';
-                
-                lista.innerHTML += `
-                <div style="background:#f4f4f5; padding:15px; border-radius:8px; display: flex; flex-direction: column; gap: 8px; border-left: 4px solid var(--primary);">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span style="font-size: 0.85rem; color: gray;"><strong>${vehiculoStr}</strong> | Box: ${boxStr}</span>
-                        <span style="font-size: 0.8rem; background: var(--dark); color: white; padding: 2px 6px; border-radius: 4px;">${t.estado}</span>
-                    </div>
-                    <strong style="color: var(--dark); font-size: 1.1rem;">${t.descripcion}</strong>
-                    <button class="${btnClase}" style="width:100%; padding:10px; margin-top:5px; font-weight:bold;" onclick="cambiarEstadoTareaDesdeFichada(${t.id}, '${t.estado}')">
-                        <i class="ph ph-wrench"></i> ${txtBtn}
-                    </button>
-                </div>`;
-            });
-            panel.style.display = 'block';
-        } else {
-            panel.style.display = 'none';
-            mostrarNotificacion("No tenés tareas pendientes. ¡Buen trabajo!", "info");
+        try {
+            const resTar = await fetch(`/api/tareas/?empleado_id=${mecanicoLogueadoId}`);
+            if (!resTar.ok) return;
+            const tareas = await resTar.json();
+            const misTareas = tareas.filter(t => t.empleado_id == mecanicoLogueadoId && t.estado !== 'Terminada');
+            
+            const panel = document.getElementById('fichada_panel_tareas');
+            const lista = document.getElementById('fichada_lista_tareas');
+            if (!panel || !lista) return;
+            lista.innerHTML = '';
+            
+            if (misTareas.length > 0) {
+                misTareas.forEach(t => {
+                    const vehiculoStr = t.vehiculo || 'Vehículo en Taller';
+                    const boxStr = t.box || 'General';
+                    const txtBtn = t.estado === 'Pendiente' ? 'Iniciar Trabajo' : 'Terminar Tarea';
+                    const btnClase = t.estado === 'Pendiente' ? 'btn-primary' : 'btn-success';
+                    
+                    lista.innerHTML += `
+                    <div style="background:#f4f4f5; padding:15px; border-radius:8px; display: flex; flex-direction: column; gap: 8px; border-left: 4px solid var(--primary);">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span style="font-size: 0.85rem; color: gray;"><strong>${vehiculoStr}</strong> | Box: ${boxStr}</span>
+                            <span style="font-size: 0.8rem; background: var(--dark); color: white; padding: 2px 6px; border-radius: 4px;">${t.estado}</span>
+                        </div>
+                        <strong style="color: var(--dark); font-size: 1.1rem;">${t.descripcion}</strong>
+                        <button class="${btnClase}" style="width:100%; padding:10px; margin-top:5px; font-weight:bold;" onclick="cambiarEstadoTareaDesdeFichada(${t.id}, '${t.estado}')">
+                            <i class="ph ph-wrench"></i> ${txtBtn}
+                        </button>
+                    </div>`;
+                });
+                panel.style.display = 'block';
+            } else {
+                panel.style.display = 'none';
+                mostrarNotificacion("No tenés tareas pendientes. ¡Buen trabajo!", "info");
+            }
+        } catch(e) {
+            console.warn("Error al recargar tareas:", e);
         }
     }
+
 
     async function cambiarEstadoTareaDesdeFichada(id, estadoActual) {
         let nuevoEstado = estadoActual === 'Pendiente' ? 'En Proceso' : 'Terminada';
@@ -997,7 +1073,7 @@ function mostrarNotificacion(mensaje, tipo = "info") {
         document.getElementById('modal-cobrar').style.display = 'none'; 
         
         try {
-            // 1. Guardamos cada método de pago individualmente en la caja
+            // 1. Guardamos cada método de pago individualmente en la caja o en la cuenta de fiado
             for (const pago of pagosActuales) {
                 if (pago.metodo_pago !== 'Fiado') {
                     await fetch('/api/caja/', {
@@ -1008,6 +1084,16 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                             metodo_pago: pago.metodo_pago,
                             monto: pago.monto,
                             motivo: `Cobro Orden - Patente: ${patente}`
+                        })
+                    });
+                } else {
+                    // Notificar cobro con fiado para asentar la deuda en la cuenta corriente del cliente
+                    await fetch(`/api/ordenes/${idOrden}/cobrar`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            monto: pago.monto,
+                            metodo_pago: 'Fiado'
                         })
                     });
                 }
@@ -1515,3 +1601,55 @@ cargarDatosGlobales = async function() {
         });
     }
 }
+
+// --- DICTADO POR VOZ INTELIGENTE PARA MECÁNICOS ---
+function iniciarDictadoPorVoz(idInput, idBoton = null) {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+        mostrarNotificacion("Tu navegador no soporta dictado por voz directo. Escribe con el teclado.", "info");
+        return;
+    }
+    
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'es-AR';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    const inputTarget = document.getElementById(idInput);
+    const btn = idBoton ? document.getElementById(idBoton) : null;
+    if (btn) {
+        btn.classList.add("grabando-voz");
+        btn.innerHTML = '<i class="ph ph-microphone-slash"></i> Escuchando...';
+    }
+    mostrarNotificacion("🎙️ Escuchando... Habla ahora", "info");
+
+    recognition.onresult = function(event) {
+        const textoDetectado = event.results[0][0].transcript;
+        if (inputTarget) {
+            if (inputTarget.value) {
+                inputTarget.value += " " + textoDetectado;
+            } else {
+                inputTarget.value = textoDetectado;
+            }
+        }
+        mostrarNotificacion("✅ Texto dictado agregado", "exito");
+    };
+
+    recognition.onerror = function(event) {
+        console.warn("Error en reconocimiento de voz:", event.error);
+        mostrarNotificacion("No se pudo captar audio o permiso denegado.", "error");
+    };
+
+    recognition.onend = function() {
+        if (btn) {
+            btn.classList.remove("grabando-voz");
+            btn.innerHTML = '<i class="ph ph-microphone"></i> Dictar';
+        }
+    };
+
+    try {
+        recognition.start();
+    } catch(err) {
+        console.warn("Error al iniciar reconocimiento:", err);
+    }
+}

@@ -49,7 +49,10 @@
                 <div style="display: flex; gap: 15px; margin-bottom: 15px;">
                     <div style="flex: 1;"><label>Cantidad</label><input type="number" id="mec_item_cant" placeholder="1" min="1" style="text-align: center; font-size: 1.1rem; padding: 12px; margin:0; width: 100%; box-sizing: border-box;"></div>
                 </div>
-                <label>Notas para el dueño/cliente (Opcional)</label>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                    <label style="margin: 0;">Notas para el dueño/cliente (Opcional)</label>
+                    <button type="button" id="btn_mic_mecanico" class="btn-outline" style="padding: 6px 12px; font-size: 0.85rem; border-color: var(--primary); color: var(--primary); font-weight: bold;" onclick="iniciarDictadoPorVoz('mec_item_notas', 'btn_mic_mecanico')"><i class="ph ph-microphone"></i> Dictar por Voz</button>
+                </div>
                 <textarea id="mec_item_notas" placeholder="Ej: La rosca del cárter estaba barrida..." style="font-size: 1rem; padding: 12px; min-height: 80px; width: 100%; box-sizing: border-box;"></textarea>
                 <button class="btn-dark" style="width: 100%; padding: 15px; font-size: 1rem; margin-top: 15px;" onclick="mecanicoAgregarRepuesto()"><i class="ph ph-check"></i> Cargar a la Orden</button>
             </div>
@@ -68,8 +71,25 @@
         <h1 style="font-size: 2rem;">CONTROL DE ASISTENCIA</h1>
         <p>Ingrese su DNI para registrar su entrada o salida.</p>
         <div style="background: white; padding: 20px; border-radius: 12px; border: 1px solid var(--border-color); text-align: center;">
-            <input type="number" id="fichada_movil_dni" placeholder="Número de DNI" style="text-align: center; font-size: 1.5rem; font-weight: 700; letter-spacing: 2px; width: 100%; box-sizing: border-box; margin-bottom: 15px;">
-            <button class="btn-primary" style="padding: 15px; font-size: 1.1rem; width: 100%;" onclick="procesarFichadaMovil()"><i class="ph ph-check-circle"></i> Fichar Ahora</button>
+            <input type="number" id="fichada_movil_dni" placeholder="Número de DNI" style="text-align: center; font-size: 1.5rem; font-weight: 700; letter-spacing: 2px; width: 100%; box-sizing: border-box; margin-bottom: 15px;" readonly>
+            
+            <!-- TECLADO NUMÉRICO TÁCTIL (Para uso rápido en taller con guantes/grasa) -->
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 15px;">
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('1')">1</button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('2')">2</button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('3')">3</button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('4')">4</button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('5')">5</button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('6')">6</button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('7')">7</button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('8')">8</button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('9')">9</button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.1rem; color: var(--danger); border-color: var(--danger); border-radius: 8px;" onclick="limpiarDni()"><i class="ph ph-trash"></i></button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('0')">0</button>
+                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.1rem; border-radius: 8px;" onclick="borrarDigitoDni()"><i class="ph ph-backspace"></i></button>
+            </div>
+
+            <button class="btn-primary" style="padding: 16px; font-size: 1.2rem; font-weight: bold; width: 100%; border-radius: 8px;" onclick="procesarFichadaMovil()"><i class="ph ph-check-circle"></i> Fichar Ahora</button>
         </div>
         
         <!-- NUEVO CONTENEDOR PARA LAS TAREAS -->
@@ -347,8 +367,13 @@
                                 </div>
                                 <input type="hidden" id="rec_combustible" value="Lleno">
 
-                                <label style="margin-top: 20px;">Observaciones y Daños Previos (Evita Reclamos)</label>
-                                <textarea id="rec_detalles" placeholder="Ej: Vehículo ingresa con bollo..." style="flex: 1; min-height: 120px; resize: none; width:100%; box-sizing:border-box;"></textarea>
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; margin-bottom: 5px;">
+                                    <label style="margin: 0;">Observaciones y Daños Previos (Evita Reclamos)</label>
+                                    <button type="button" id="btn_mic_recepcion" class="btn-outline" style="padding: 4px 10px; font-size: 0.85rem; border-radius: 6px; cursor: pointer;" onclick="iniciarDictadoPorVoz('rec_detalles', 'btn_mic_recepcion')">
+                                        <i class="ph ph-microphone"></i> Dictar por Voz
+                                    </button>
+                                </div>
+                                <textarea id="rec_detalles" placeholder="Ej: Vehículo ingresa con bollo en puerta izquierda... (o toque 'Dictar por Voz')" style="flex: 1; min-height: 120px; resize: none; width:100%; box-sizing:border-box;"></textarea>
 
                                 <button type="button" class="btn-primary" style="width: 100%; padding: 20px; font-size: 1.1rem; margin-top: 20px;" onclick="guardarIngresoConCombustible()">
                                     <i class="ph ph-check-circle"></i> Confirmar Ingreso

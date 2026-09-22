@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 # Usamos un get() seguro para evitar strings vacíos
 url_env = os.getenv("DATABASE_URL")
 if not url_env or url_env.strip() == "":
-    SQLALCHEMY_DATABASE_URL = "sqlite:///./taller_local.db"
+    SQLALCHEMY_DATABASE_URL = "sqlite:///./taller.db"
 else:
     SQLALCHEMY_DATABASE_URL = url_env
 
@@ -30,3 +30,34 @@ def get_db():
         yield db
     finally:
         db.close()
+
+def auto_migrate():
+    """Migración automática segura para bases SQLite existentes sin romper datos."""
+    if "sqlite" not in SQLALCHEMY_DATABASE_URL:
+        return
+    import sqlite3
+    db_path = SQLALCHEMY_DATABASE_URL.replace("sqlite:///", "")
+    if not os.path.exists(db_path):
+        return
+    try:
+        con = sqlite3.connect(db_path)
+        cur = con.cursor()
+        
+        # Verificar columnas en clientes
+        cur.execute("PRAGMA table_info(clientes)")
+        cols_clientes = [col[1] for col in cur.fetchall()]
+        if "saldo_deuda" not in cols_clientes:
+            cur.execute("ALTER TABLE clientes ADD COLUMN saldo_deuda FLOAT DEFAULT 0.0")
+            if "saldo_deudor" in cols_clientes:
+                cur.execute("UPDATE clientes SET saldo_deuda = saldo_deudor WHERE saldo_deudor IS NOT NULL")
+        
+        # Verificar anio en vehiculos
+        cur.execute("PRAGMA table_info(vehiculos)")
+        cols_vehiculos = [col[1] for col in cur.fetchall()]
+        if "anio" not in cols_vehiculos:
+            cur.execute("ALTER TABLE vehiculos ADD COLUMN anio INTEGER")
+            
+        con.commit()
+        con.close()
+    except Exception as e:
+        print(f"[AutoMigrate] Aviso durante la migración: {e}")

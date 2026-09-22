@@ -21,3 +21,18 @@ def obtener_taller_actual(token: str = Depends(oauth2_scheme)):
         raise HTTPException(status_code=401, detail="El token expiró. Vuelva a iniciar sesión.")
     except jwt.JWTError:
         raise HTTPException(status_code=401, detail="Credenciales inválidas")
+
+from fastapi import Request
+def obtener_taller_opcional(request: Request):
+    """Obtiene el taller_id si hay token, o devuelve None sin arrojar 401."""
+    auth = request.headers.get("Authorization")
+    if not auth and "token" in request.query_params:
+        auth = f"Bearer {request.query_params['token']}"
+    if auth and auth.startswith("Bearer "):
+        token = auth.split(" ")[1]
+        try:
+            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+            return payload.get("taller_id")
+        except Exception:
+            return None
+    return None
