@@ -2279,24 +2279,29 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                     const reporte = {}; 
                     const mesActual = new Date().getMonth();
 
-                    asistencias.forEach(a => {
-                        if (!a.hora_entrada) return; 
-                        
-                        const fechaE = new Date(a.hora_entrada);
-                        if (fechaE.getMonth() !== mesActual) return; 
+                    if (Array.isArray(asistencias)) {
+                        // Ordenamos cronológicamente de más antiguo a más reciente
+                        asistencias.sort((a, b) => new Date(a.hora_entrada) - new Date(b.hora_entrada));
 
-                        // Python ahora nos manda el nombre exacto, no hay que adivinarlo
-                        const nombreFinal = a.nombre;
+                        asistencias.forEach(a => {
+                            if (!a.hora_entrada) return; 
+                            
+                            const fechaE = new Date(a.hora_entrada);
+                            if (fechaE.getMonth() !== mesActual) return; 
 
-                        if (!reporte[nombreFinal]) reporte[nombreFinal] = { horas: 0, estado: 'Inactivo' };
+                            const nombreFinal = a.nombre;
 
-                        if (a.hora_salida) {
-                            const horas = Math.abs(new Date(a.hora_salida) - fechaE) / 36e5;
-                            reporte[nombreFinal].horas += horas;
-                        } else {
-                            reporte[nombreFinal].estado = 'Trabajando';
-                        }
-                    });
+                            if (!reporte[nombreFinal]) reporte[nombreFinal] = { horas: 0, estado: 'Inactivo' };
+
+                            if (a.hora_salida) {
+                                const horas = Math.abs(new Date(a.hora_salida) - fechaE) / 36e5;
+                                reporte[nombreFinal].horas += horas;
+                                reporte[nombreFinal].estado = 'Inactivo';
+                            } else {
+                                reporte[nombreFinal].estado = 'Trabajando';
+                            }
+                        });
+                    }
 
                     const tbodyRRHH = document.getElementById('lista-reporte-mensual');
                     if(tbodyRRHH) {
@@ -2414,52 +2419,85 @@ function mostrarNotificacion(mensaje, tipo = "info") {
 async function cargarTableroAdmin() {
     try {
         const [resTareas, resOrdenes, resEmpleados] = await Promise.all([
-            fetch('/api/tareas/'), fetch('/api/ordenes/'), fetch('/api/empleados/')
+            fetch('/api/tareas/').catch(e => ({ ok: false, error: e })),
+            fetch('/api/ordenes/').catch(e => ({ ok: false, error: e })),
+            fetch('/api/empleados/').catch(e => ({ ok: false, error: e }))
         ]);
         
-        const tareas = await resTareas.json();
-        const ordenes = await resOrdenes.json();
-        const empleados = await resEmpleados.json();
+        let tareas = [];
+        let ordenes = [];
+        let empleados = [];
 
-        // Llenar Selects rápidos (Usamos DocumentFragment para máxima velocidad)
-        const fragOrd = document.createDocumentFragment();
-        ordenes.filter(o => o.estado !== 'Entregado').forEach(o => {
-            const opt = document.createElement('option'); opt.value = o.id; opt.textContent = `${o.patente} - ${o.vehiculo_desc}`; fragOrd.appendChild(opt);
-        });
-        document.getElementById('tarea_orden').innerHTML = '<option value="">Seleccione Auto...</option>';
-        document.getElementById('tarea_orden').appendChild(fragOrd);
+        if (resTareas && resTareas.ok) {
+            try { tareas = await resTareas.json(); } catch(e) {}
+        }
+        if (resOrdenes && resOrdenes.ok) {
+            try { ordenes = await resOrdenes.json(); } catch(e) {}
+        }
+        if (resEmpleados && resEmpleados.ok) {
+            try { 
+                empleados = await resEmpleados.json(); 
+                window.empleadosGlobal = empleados;
+            } catch(e) {}
+        }
 
-        const fragEmp = document.createDocumentFragment();
-        empleados.forEach(e => {
-            const opt = document.createElement('option'); opt.value = e.id; opt.textContent = e.nombre; fragEmp.appendChild(opt);
-        });
-        document.getElementById('tarea_empleado').innerHTML = '<option value="">Seleccione Mecánico...</option>';
-        document.getElementById('tarea_empleado').appendChild(fragEmp);
+        if (!Array.isArray(tareas)) tareas = [];
+        if (!Array.isArray(ordenes)) ordenes = [];
+        if (!Array.isArray(empleados)) empleados = window.empleadosGlobal || [];
 
-        // Llenar Columnas Kanban
-        document.getElementById('kb_pendientes').innerHTML = '';
-        document.getElementById('kb_proceso').innerHTML = '';
-        document.getElementById('kb_terminadas').innerHTML = '';
+        // 1. Llenar Select de Órdenes
+        const selectOrden = document.getElementById('tarea_orden');
+        if (selectOrden) {
+            selectOrden.innerHTML = '<option value="">Seleccione Auto...</option>';
+            ordenes.filter(o => o.estado !== 'Entregado').forEach(o => {
+                const opt = document.createElement('option');
+                opt.value = o.id;
+                opt.textContent = `${o.patente} - ${o.vehiculo_desc || 'Vehículo'}`;
+                selectOrden.appendChild(opt);
+            });
+        }
+
+        // 2. Llenar Select de Mecánicos (SIEMPRE se llena)
+        const selectEmpleado = document.getElementById('tarea_empleado');
+        if (selectEmpleado) {
+            selectEmpleado.innerHTML = '<option value="">Seleccione Mecánico...</option>';
+            empleados.forEach(e => {
+                const opt = document.createElement('option');
+                opt.value = e.id;
+                opt.textContent = `${e.nombre} (${e.puesto || 'Mecánico'})`;
+                selectEmpleado.appendChild(opt);
+            });
+        }
+
+        // 3. Llenar Columnas Kanban
+        const colPendientes = document.getElementById('kb_pendientes');
+        const colProceso = document.getElementById('kb_proceso');
+        const colTerminadas = document.getElementById('kb_terminadas');
+
+        if (colPendientes) colPendientes.innerHTML = '';
+        if (colProceso) colProceso.innerHTML = '';
+        if (colTerminadas) colTerminadas.innerHTML = '';
 
         tareas.forEach(t => {
-            let colorClase = t.estado === 'Terminada' ? 'terminada' : (t.estado === 'En Proceso' ? 'en-proceso' : '');
+            let colorClase = t.estado === 'Terminada' ? 'terminada' : (t.estado === 'En Proceso' ? 'en-proceso' : (t.estado === 'Bloqueada' ? 'estado-bloqueada' : ''));
             let icono = t.estado === 'Terminada' ? 'check-circle' : 'wrench';
+            let badgeBloqueo = t.estado === 'Bloqueada' ? `<span style="color:var(--danger); font-size:0.75rem; font-weight:bold; margin-left:5px;">[BLOQUEADA: ${t.motivo_bloqueo || 'Alerta'}]</span>` : '';
             
             let card = `<div class="tarea-card ${colorClase}">
-                <div style="font-size:0.8rem; color:gray; margin-bottom:5px;"><strong>${t.vehiculo}</strong> | Box: ${t.box}</div>
+                <div style="font-size:0.8rem; color:gray; margin-bottom:5px;"><strong>${t.vehiculo || 'Vehículo'}</strong> | Box: ${t.box || 'General'}${badgeBloqueo}</div>
                 <div style="font-weight:bold; margin-bottom:10px;">${t.descripcion}</div>
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size:0.85rem; background:rgba(0,0,0,0.05); padding:3px 8px; border-radius:4px;"><i class="ph ph-user"></i> ${t.mecanico}</span>
+                    <span style="font-size:0.85rem; background:rgba(0,0,0,0.05); padding:3px 8px; border-radius:4px;"><i class="ph ph-user"></i> ${t.mecanico || 'Sin Asignar'}</span>
                     <button class="btn-outline" style="padding:4px 8px; font-size:0.8rem;" onclick="cambiarEstadoTareaAdmin(${t.id}, '${t.estado}')"><i class="ph ph-${icono}"></i> Mover</button>
                 </div>
             </div>`;
 
-            if(t.estado === 'Pendiente') document.getElementById('kb_pendientes').innerHTML += card;
-            else if(t.estado === 'En Proceso') document.getElementById('kb_proceso').innerHTML += card;
-            else document.getElementById('kb_terminadas').innerHTML += card;
+            if(t.estado === 'Pendiente' && colPendientes) colPendientes.innerHTML += card;
+            else if(t.estado === 'En Proceso' && colProceso) colProceso.innerHTML += card;
+            else if(colTerminadas) colTerminadas.innerHTML += card;
         });
 
-    } catch (e) { console.error("Error cargando tablero"); }
+    } catch (e) { console.error("Error cargando tablero", e); }
 }
 
 async function crearTareaAdmin() {

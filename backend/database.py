@@ -32,48 +32,52 @@ def get_db():
         db.close()
 
 def auto_migrate():
-    """Migración automática segura para bases SQLite existentes sin romper datos."""
-    if "sqlite" not in SQLALCHEMY_DATABASE_URL:
-        return
-    import sqlite3
-    db_path = SQLALCHEMY_DATABASE_URL.replace("sqlite:///", "")
-    if not os.path.exists(db_path):
-        return
+    """Migración automática segura para bases SQLite y PostgreSQL (Render/Neon) sin romper datos."""
     try:
-        con = sqlite3.connect(db_path)
-        cur = con.cursor()
+        from sqlalchemy import inspect, text
+        inspector = inspect(engine)
+        existing_tables = inspector.get_table_names()
         
-        # Verificar columnas en clientes
-        cur.execute("PRAGMA table_info(clientes)")
-        cols_clientes = [col[1] for col in cur.fetchall()]
-        if "saldo_deuda" not in cols_clientes:
-            cur.execute("ALTER TABLE clientes ADD COLUMN saldo_deuda FLOAT DEFAULT 0.0")
-            if "saldo_deudor" in cols_clientes:
-                cur.execute("UPDATE clientes SET saldo_deuda = saldo_deudor WHERE saldo_deudor IS NOT NULL")
-        
-        # Verificar anio en vehiculos
-        cur.execute("PRAGMA table_info(vehiculos)")
-        cols_vehiculos = [col[1] for col in cur.fetchall()]
-        if "anio" not in cols_vehiculos:
-            cur.execute("ALTER TABLE vehiculos ADD COLUMN anio INTEGER")
-            
-        # Verificar columnas de tiempo y bloqueo en tareas
-        cur.execute("PRAGMA table_info(tareas)")
-        cols_tareas = [col[1] for col in cur.fetchall()]
-        if "fecha_inicio" not in cols_tareas:
-            cur.execute("ALTER TABLE tareas ADD COLUMN fecha_inicio TIMESTAMP")
-        if "fecha_fin" not in cols_tareas:
-            cur.execute("ALTER TABLE tareas ADD COLUMN fecha_fin TIMESTAMP")
-        if "segundos_trabajados" not in cols_tareas:
-            cur.execute("ALTER TABLE tareas ADD COLUMN segundos_trabajados INTEGER DEFAULT 0")
-        if "segundos_bloqueados" not in cols_tareas:
-            cur.execute("ALTER TABLE tareas ADD COLUMN segundos_bloqueados INTEGER DEFAULT 0")
-        if "motivo_bloqueo" not in cols_tareas:
-            cur.execute("ALTER TABLE tareas ADD COLUMN motivo_bloqueo VARCHAR")
-        if "ultimo_cambio_estado" not in cols_tareas:
-            cur.execute("ALTER TABLE tareas ADD COLUMN ultimo_cambio_estado TIMESTAMP")
-            
-        con.commit()
-        con.close()
+        with engine.begin() as conn:
+            # 1. Columnas en tareas
+            if "tareas" in existing_tables:
+                cols_tareas = [c["name"].lower() for c in inspector.get_columns("tareas")]
+                if "fecha_inicio" not in cols_tareas:
+                    conn.execute(text("ALTER TABLE tareas ADD COLUMN fecha_inicio TIMESTAMP"))
+                if "fecha_fin" not in cols_tareas:
+                    conn.execute(text("ALTER TABLE tareas ADD COLUMN fecha_fin TIMESTAMP"))
+                if "segundos_trabajados" not in cols_tareas:
+                    conn.execute(text("ALTER TABLE tareas ADD COLUMN segundos_trabajados INTEGER DEFAULT 0"))
+                if "segundos_bloqueados" not in cols_tareas:
+                    conn.execute(text("ALTER TABLE tareas ADD COLUMN segundos_bloqueados INTEGER DEFAULT 0"))
+                if "motivo_bloqueo" not in cols_tareas:
+                    conn.execute(text("ALTER TABLE tareas ADD COLUMN motivo_bloqueo VARCHAR(255)"))
+                if "ultimo_cambio_estado" not in cols_tareas:
+                    conn.execute(text("ALTER TABLE tareas ADD COLUMN ultimo_cambio_estado TIMESTAMP"))
+
+            # 2. Columnas en clientes
+            if "clientes" in existing_tables:
+                cols_clientes = [c["name"].lower() for c in inspector.get_columns("clientes")]
+                if "saldo_deuda" not in cols_clientes:
+                    conn.execute(text("ALTER TABLE clientes ADD COLUMN saldo_deuda FLOAT DEFAULT 0.0"))
+                if "saldo_deudor" in cols_clientes and "saldo_deuda" in cols_clientes:
+                    try:
+                        conn.execute(text("UPDATE clientes SET saldo_deuda = saldo_deudor WHERE saldo_deudor IS NOT NULL"))
+                    except Exception:
+                        pass
+
+            # 3. Columnas en vehiculos
+            if "vehiculos" in existing_tables:
+                cols_vehiculos = [c["name"].lower() for c in inspector.get_columns("vehiculos")]
+                if "anio" not in cols_vehiculos:
+                    conn.execute(text("ALTER TABLE vehiculos ADD COLUMN anio INTEGER"))
+
+            # 4. Columnas en empleados
+            if "empleados" in existing_tables:
+                cols_empleados = [c["name"].lower() for c in inspector.get_columns("empleados")]
+                if "activo" not in cols_empleados:
+                    conn.execute(text("ALTER TABLE empleados ADD COLUMN activo BOOLEAN DEFAULT TRUE"))
+
+        print("[AutoMigrate] Migración de columnas ejecutada con éxito.")
     except Exception as e:
         print(f"[AutoMigrate] Aviso durante la migración: {e}")
