@@ -57,6 +57,22 @@ def auto_migrate():
         if "anio" not in cols_vehiculos:
             cur.execute("ALTER TABLE vehiculos ADD COLUMN anio INTEGER")
             
+        # Verificar columnas de tiempo y bloqueo en tareas
+        cur.execute("PRAGMA table_info(tareas)")
+        cols_tareas = [col[1] for col in cur.fetchall()]
+        if "fecha_inicio" not in cols_tareas:
+            cur.execute("ALTER TABLE tareas ADD COLUMN fecha_inicio TIMESTAMP")
+        if "fecha_fin" not in cols_tareas:
+            cur.execute("ALTER TABLE tareas ADD COLUMN fecha_fin TIMESTAMP")
+        if "segundos_trabajados" not in cols_tareas:
+            cur.execute("ALTER TABLE tareas ADD COLUMN segundos_trabajados INTEGER DEFAULT 0")
+        if "segundos_bloqueados" not in cols_tareas:
+            cur.execute("ALTER TABLE tareas ADD COLUMN segundos_bloqueados INTEGER DEFAULT 0")
+        if "motivo_bloqueo" not in cols_tareas:
+            cur.execute("ALTER TABLE tareas ADD COLUMN motivo_bloqueo VARCHAR")
+        if "ultimo_cambio_estado" not in cols_tareas:
+            cur.execute("ALTER TABLE tareas ADD COLUMN ultimo_cambio_estado TIMESTAMP")
+            
         con.commit()
         con.close()
     except Exception as e:

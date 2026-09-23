@@ -77,7 +77,6 @@ class TallerConfig(TallerConfigCreate):
     id: int
 
     class Config:
-        orm_mode = True
         from_attributes = True
 
 # --- ESQUEMAS PARA CATÁLOGO Y BOXES ---
@@ -114,7 +113,7 @@ class TurnoResponse(TurnoBase):
     taller_id: int
     
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 class TareaCreate(BaseModel):
     orden_id: int
@@ -122,4 +121,31 @@ class TareaCreate(BaseModel):
     descripcion: str
 
 class TareaUpdateEstado(BaseModel):
-    estado: str # "En Proceso" o "Terminada"
+    estado: str # "Pendiente", "En Proceso", "Pausada", "Bloqueada", "Terminada"
+    motivo_bloqueo: Optional[str] = None
+
+class EvidenciaCreate(BaseModel):
+    tipo: str # "FOTO", "AUDIO", "NOTA", "PROBLEMA"
+    categoria: Optional[str] = "DURANTE"
+    contenido: str
+    observacion: Optional[str] = None
+    tarea_id: Optional[int] = None
+    empleado_id: Optional[int] = None
+    sugerir_presupuesto: Optional[bool] = False
+
+class PedidoRepuestoCreate(BaseModel):
+    repuesto_nombre: str
+    cantidad: int = 1
+    notas: Optional[str] = None
+    tarea_id: Optional[int] = None
+    empleado_id: Optional[int] = None
+
+class PedidoRepuestoUpdateEstado(BaseModel):
+    estado: str # "Pendiente", "En Preparación", "Entregado", "Cancelado"
+
+class ChecklistItemCreate(BaseModel):
+    descripcion: str
+    tarea_id: Optional[int] = None
+
+class ChecklistItemToggle(BaseModel):
+    completado: bool

@@ -12,93 +12,133 @@
 </head>
 <body>
 
-    <!-- PANTALLA DEL MECÁNICO (Celular) -->
+    <!-- BARRA GLOBAL DE SINCRONIZACIÓN OFFLINE -->
+    <div id="barra_sync_offline" class="barra-sync-offline">
+        <div style="display:flex; align-items:center; gap:8px;">
+            <i class="ph ph-wifi-slash" style="font-size:1.3rem;"></i> 
+            <span id="texto_sync_offline">Acciones pendientes de sincronización</span>
+        </div> 
+        <button type="button" onclick="reintentarSincronizacionOffline()" style="padding:4px 10px; font-weight:bold; background:black; color:white; border-radius:6px; cursor:pointer;">Reintentar</button>
+    </div>
+
+    <!-- PANTALLA DEL MECÁNICO (Por Box: ?box=...) -->
     <div id="pantalla-mecanico" style="display: none;" class="vista-movil">
-        <div style="text-align: center; margin-bottom: 10px;"><i class="ph ph-wrench" style="font-size: 4rem; color: var(--dark);"></i></div>
-        <h1>BOX: <span id="mecanico_nombre_box">...</span></h1>
-        
-        <div id="mecanico_panel_espera">
-            <p>Seleccione el vehículo que va a ingresar a este espacio de trabajo.</p>
-            <select id="mecanico_vehiculo_espera" style="font-size: 1.1rem; padding: 15px; width: 100%;"><option value="">-- Buscando vehículos... --</option></select>
-            <button class="btn-primary" style="padding: 15px; font-size: 1.1rem; width: 100%; margin-top: 15px;" onclick="mecanicoIngresarVehiculo()"><i class="ph ph-arrow-circle-down"></i> Ingresar Vehículo al Box</button>
+        <!-- Sesión activa del mecánico -->
+        <div id="box_barra_sesion" class="barra-sesion-mecanico" style="display: none;">
+            <div class="sesion-mecanico-info">
+                <span class="punto-conectado"></span>
+                <span id="box_sesion_nombre">Mecánico</span>
+            </div>
+            <button type="button" class="btn-outline" style="padding: 6px 12px; font-size: 0.85rem; font-weight: bold; border-color: var(--danger); color: var(--danger);" onclick="cerrarTurnoMecanico()"><i class="ph ph-sign-out"></i> CERRAR TURNO</button>
         </div>
 
-        <div id="mecanico_panel_trabajo" style="display: none;">
-            <div style="background: var(--dark); color: white; padding: 15px; border-radius: 8px; text-align: center; margin-bottom: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
-                <span style="font-size: 0.85rem; color: #a1a1aa; text-transform: uppercase; letter-spacing: 1px;">🔧 Trabajando en:</span><br>
-                <strong id="mecanico_auto_trabajando" style="font-size: 1.2rem;"></strong>
+        <div style="text-align: center; margin-bottom: 5px;">
+            <h1 style="margin: 0; font-size: 1.8rem;"><i class="ph ph-garage" style="color:var(--primary);"></i> <span id="mecanico_nombre_box">...</span></h1>
+        </div>
+        
+        <div id="mecanico_panel_espera" style="margin-top: 15px;">
+            <div class="card" style="text-align:center; padding: 20px;">
+                <p style="margin-top:0;">Seleccione el vehículo que va a ingresar a este espacio de trabajo:</p>
+                <select id="mecanico_vehiculo_espera" style="font-size: 1.1rem; padding: 15px; width: 100%;"><option value="">-- Buscando vehículos... --</option></select>
+                <button class="btn-primary btn-industrial-accion" onclick="mecanicoIngresarVehiculo()"><i class="ph ph-arrow-circle-down"></i> Ingresar Vehículo al Box</button>
             </div>
-            
-            <div style="background: white; padding: 15px; border-radius: 12px; border: 2px solid var(--border-color); margin-bottom: 20px;">
-                <label style="color: var(--dark); font-size: 1rem; text-transform: uppercase;"><i class="ph ph-list-checks"></i> Mis Tareas Asignadas</label>
-                <div id="mecanico_lista_tareas" style="margin-top: 15px; display: flex; flex-direction: column; gap: 10px;">
-                    <!-- Se llenan por JS -->
+        </div>
+
+        <div id="mecanico_panel_trabajo" style="display: none; margin-top: 10px;">
+            <!-- Banner Auto en Box -->
+            <div class="auto-banner-tarea" style="margin-bottom: 15px;">
+                <div>
+                    <span style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase;">Vehículo en Box:</span><br>
+                    <span class="auto-banner-marca" id="mecanico_auto_trabajando"></span>
                 </div>
+                <button class="btn-outline" style="padding: 6px 10px; font-size: 0.85rem;" onclick="abrirDetalleVehiculoBox()"><i class="ph ph-info"></i> Falla</button>
+            </div>
+
+            <!-- Tareas asignadas con el nuevo diseño industrial -->
+            <div id="mecanico_contenedor_tareas_box">
+                <!-- Se llena dinámicamente con tarjetas industriales -->
             </div>
             
             <input type="hidden" id="mecanico_orden_activa">
             
-            <div style="background: white; padding: 15px; border-radius: 12px; border: 2px solid var(--border-color); margin-bottom: 20px;">
-                <label style="color: var(--primary); font-size: 1rem;"><i class="ph ph-plus-circle"></i> Cargar al Presupuesto</label>
-                <select id="mec_item_tipo" style="font-size: 1rem; padding: 12px; margin-bottom: 15px; font-weight: bold; width: 100%;">
-                    <option value="TAREA">🔧 Tarea / Mano de Obra</option>
-                    <option value="REPUESTO">📦 Repuesto Utilizado</option>
-                </select>
-                <input type="text" id="mec_item_desc" list="lista-repuestos-inventario" placeholder="Descripción (Ej: Filtro de Aceite)" style="font-size: 1rem; padding: 12px; margin-bottom: 15px; width: 100%; box-sizing: border-box;">
+            <!-- Acciones rápidas del box -->
+            <div class="card" style="padding: 15px; margin-top: 15px;">
+                <label style="color: var(--primary); font-size: 0.95rem; margin-bottom: 10px;"><i class="ph ph-plus-circle"></i> Repuesto o Mano de Obra Rápida</label>
+                <div style="display:flex; gap:10px; margin-bottom: 10px;">
+                    <select id="mec_item_tipo" style="flex:1; margin:0; font-size:0.95rem; font-weight:bold;">
+                        <option value="TAREA">🔧 Mano de Obra</option>
+                        <option value="REPUESTO">📦 Repuesto</option>
+                    </select>
+                    <input type="number" id="mec_item_cant" placeholder="Cant" value="1" min="1" style="width: 70px; margin:0; text-align:center; font-size:1.1rem;">
+                </div>
+                <input type="text" id="mec_item_desc" list="lista-repuestos-inventario" placeholder="Descripción (Ej: Filtro de Aceite)" style="margin-bottom: 10px; width: 100%; box-sizing: border-box;">
                 <datalist id="lista-repuestos-inventario"></datalist>
-                <div style="display: flex; gap: 15px; margin-bottom: 15px;">
-                    <div style="flex: 1;"><label>Cantidad</label><input type="number" id="mec_item_cant" placeholder="1" min="1" style="text-align: center; font-size: 1.1rem; padding: 12px; margin:0; width: 100%; box-sizing: border-box;"></div>
-                </div>
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
-                    <label style="margin: 0;">Notas para el dueño/cliente (Opcional)</label>
-                    <button type="button" id="btn_mic_mecanico" class="btn-outline" style="padding: 6px 12px; font-size: 0.85rem; border-color: var(--primary); color: var(--primary); font-weight: bold;" onclick="iniciarDictadoPorVoz('mec_item_notas', 'btn_mic_mecanico')"><i class="ph ph-microphone"></i> Dictar por Voz</button>
-                </div>
-                <textarea id="mec_item_notas" placeholder="Ej: La rosca del cárter estaba barrida..." style="font-size: 1rem; padding: 12px; min-height: 80px; width: 100%; box-sizing: border-box;"></textarea>
-                <button class="btn-dark" style="width: 100%; padding: 15px; font-size: 1rem; margin-top: 15px;" onclick="mecanicoAgregarRepuesto()"><i class="ph ph-check"></i> Cargar a la Orden</button>
+                <textarea id="mec_item_notas" placeholder="Observaciones opcionales..." style="margin-bottom: 10px; min-height: 60px; width: 100%; box-sizing: border-box;"></textarea>
+                <button class="btn-dark" style="width: 100%; padding: 12px;" onclick="mecanicoAgregarRepuesto()"><i class="ph ph-check"></i> Cargar a la Orden</button>
             </div>
-            
-            <h4 style="margin: 10px 0 15px 0; color: var(--text-muted); text-transform: uppercase; font-size: 0.9rem; border-bottom: 1px solid var(--border-color); padding-bottom: 5px;">Historial de lo que hiciste hoy:</h4>
-            <div id="mecanico_lista_items" style="margin-bottom: 30px;"></div>
 
-            <button class="btn-success" style="width: 100%; padding: 15px; font-size: 1.1rem;" onclick="mecanicoTerminarTrabajo()"><i class="ph ph-flag-checkered"></i> Terminar Auto y Liberar Box</button>
+            <button class="btn-success btn-industrial-accion" style="margin-top: 15px;" onclick="mecanicoTerminarTrabajo()"><i class="ph ph-flag-checkered"></i> Terminar Auto y Liberar Box</button>
         </div>
-        <div style="text-align: center; margin-top: 20px;"><button class="btn-outline" style="padding: 12px 30px;" onclick="window.location.href='/'">Volver</button></div>
+
+        <div style="text-align: center; margin-top: 25px;"><button class="btn-outline" style="padding: 10px 25px;" onclick="window.location.href='/'">Volver al Inicio</button></div>
     </div>
 
-    <!-- PANTALLA FICHADA ASISTENCIA -->
+    <!-- PANTALLA MODO TRABAJO PERSONAL / FICHADA (?fichar=true) -->
     <div id="pantalla-fichada" style="display: none;" class="vista-movil">
-        <div style="text-align: center; margin-bottom: 10px; margin-top: 30px;"><i class="ph ph-fingerprint" style="font-size: 5rem; color: var(--primary);"></i></div>
-        <h1 style="font-size: 2rem;">CONTROL DE ASISTENCIA</h1>
-        <p>Ingrese su DNI para registrar su entrada o salida.</p>
-        <div style="background: white; padding: 20px; border-radius: 12px; border: 1px solid var(--border-color); text-align: center;">
-            <input type="number" id="fichada_movil_dni" placeholder="Número de DNI" style="text-align: center; font-size: 1.5rem; font-weight: 700; letter-spacing: 2px; width: 100%; box-sizing: border-box; margin-bottom: 15px;" readonly>
-            
-            <!-- TECLADO NUMÉRICO TÁCTIL (Para uso rápido en taller con guantes/grasa) -->
-            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 15px;">
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('1')">1</button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('2')">2</button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('3')">3</button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('4')">4</button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('5')">5</button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('6')">6</button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('7')">7</button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('8')">8</button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('9')">9</button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.1rem; color: var(--danger); border-color: var(--danger); border-radius: 8px;" onclick="limpiarDni()"><i class="ph ph-trash"></i></button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('0')">0</button>
-                <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.1rem; border-radius: 8px;" onclick="borrarDigitoDni()"><i class="ph ph-backspace"></i></button>
+        
+        <!-- 1. LOGIN / IDENTIFICACIÓN POR DNI (Si no hay sesión activa) -->
+        <div id="fichada_login_panel">
+            <div style="text-align: center; margin-bottom: 10px; margin-top: 15px;"><i class="ph ph-fingerprint" style="font-size: 4rem; color: var(--primary);"></i></div>
+            <h1 style="font-size: 1.8rem; text-align:center;">MODO TRABAJO</h1>
+            <p style="text-align:center; color: var(--text-muted);">Ingrese su DNI para iniciar turno o fichar asistencia.</p>
+            <div style="background: var(--bg-card); padding: 20px; border-radius: 12px; border: 1px solid var(--border-color); text-align: center;">
+                <input type="number" id="fichada_movil_dni" placeholder="Número de DNI" style="text-align: center; font-size: 1.6rem; font-weight: 800; letter-spacing: 2px; width: 100%; box-sizing: border-box; margin-bottom: 15px;" readonly>
+                
+                <!-- TECLADO NUMÉRICO TÁCTIL INDUSTRIAL -->
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 15px;">
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('1')">1</button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('2')">2</button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('3')">3</button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('4')">4</button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('5')">5</button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('6')">6</button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('7')">7</button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('8')">8</button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('9')">9</button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.1rem; color: var(--danger); border-color: var(--danger); border-radius: 8px;" onclick="limpiarDni()"><i class="ph ph-trash"></i></button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.4rem; font-weight: bold; border-radius: 8px;" onclick="agregarDigitoDni('0')">0</button>
+                    <button type="button" class="btn-outline" style="padding: 16px; font-size: 1.1rem; border-radius: 8px;" onclick="borrarDigitoDni()"><i class="ph ph-backspace"></i></button>
+                </div>
+
+                <button class="btn-primary btn-industrial-accion" onclick="procesarFichadaMovil()"><i class="ph ph-sign-in"></i> ENTRAR / INICIAR TURNO</button>
+            </div>
+            <div style="text-align: center; margin-top: 25px;"><button class="btn-outline" style="padding: 10px 25px;" onclick="window.location.href='/'">Volver</button></div>
+        </div>
+
+        <!-- 2. MODO TRABAJO ACTIVO (Sesión recordada en el dispositivo) -->
+        <div id="fichada_modo_trabajo" style="display: none;">
+            <!-- Barra de sesión persistente con Cerrar Turno -->
+            <div class="barra-sesion-mecanico">
+                <div class="sesion-mecanico-info">
+                    <span class="punto-conectado"></span>
+                    <span><strong id="mecanico_activo_nombre">Mecánico</strong></span>
+                </div>
+                <button type="button" class="btn-outline" style="padding: 8px 12px; font-size:0.85rem; font-weight: bold; border-color: var(--danger); color: var(--danger);" onclick="cerrarTurnoMecanico()"><i class="ph ph-sign-out"></i> CERRAR TURNO</button>
             </div>
 
-            <button class="btn-primary" style="padding: 16px; font-size: 1.2rem; font-weight: bold; width: 100%; border-radius: 8px;" onclick="procesarFichadaMovil()"><i class="ph ph-check-circle"></i> Fichar Ahora</button>
-        </div>
-        
-        <!-- NUEVO CONTENEDOR PARA LAS TAREAS -->
-        <div id="fichada_panel_tareas" style="display: none; background: white; padding: 20px; border-radius: 12px; border: 2px solid var(--primary); margin-top: 20px; text-align: left;">
-            <h3 style="margin-top: 0; color: var(--primary);"><i class="ph ph-wrench"></i> Mis Tareas Pendientes</h3>
-            <div id="fichada_lista_tareas" style="display: flex; flex-direction: column; gap: 10px;"></div>
-        </div>
-        <div style="text-align: center; margin-top: 30px;">
-            <button class="btn-outline" style="padding: 12px; width: 100%;" onclick="window.location.href='/'">Volver</button>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                <h2 style="margin: 0; font-size: 1.3rem; color: var(--text-main); text-transform: uppercase;"><i class="ph ph-wrench" style="color:var(--primary);"></i> Mis Tareas Asignadas</h2>
+                <button class="btn-outline" style="padding: 6px 12px; font-size: 0.85rem;" onclick="recargarTareasModoTrabajo()"><i class="ph ph-arrows-clockwise"></i> Actualizar</button>
+            </div>
+
+            <!-- Contenedor dinámico de Tarjetas Industriales -->
+            <div id="fichada_contenedor_tareas_industrial">
+                <p style="text-align: center; color: var(--text-muted); margin-top: 30px;">Cargando tareas asignadas...</p>
+            </div>
+
+            <div style="text-align: center; margin-top: 30px; margin-bottom: 20px;">
+                <button class="btn-outline" style="padding: 10px 25px; width: 100%;" onclick="window.location.href='/'">Volver al Sistema General</button>
+            </div>
         </div>
     </div>
 
@@ -127,7 +167,10 @@
             <div class="topbar">
                 <div class="titulo-seccion" id="titulo-seccion"><i class="ph ph-squares-four"></i> Dashboard y Analítica</div>
                 <div style="display: flex; gap: 12px; align-items: center;">
-                    <button class="btn-outline" onclick="toggleDarkMode()"><i class="ph ph-moon"></i> Modo Oscuro</button>
+                    <button id="btn-alertas-admin" class="btn-outline" style="display: none; border-color: var(--danger); color: var(--danger); font-weight: bold;" onclick="abrirModalAlertasAdmin()">
+                        <i class="ph ph-warning-circle"></i> Alertas Taller <span id="badge-alertas-taller" class="badge-alerta-taller">0</span>
+                    </button>
+                    <button id="btn-toggle-dark" class="btn-outline" onclick="toggleDarkMode()"><i class="ph ph-moon"></i> Modo Oscuro</button>
                 </div>
             </div>
 
@@ -596,7 +639,7 @@
                 <button class="btn-dark" onclick="agregarPagoMixto()"><i class="ph ph-plus"></i></button>
             </div>
 
-            <ul id="lista_pagos_mixtos" class="lista-items" style="max-height: 150px; background: white; border: 1px solid var(--border-color); border-radius: 8px;"></ul>
+            <ul id="lista_pagos_mixtos" class="lista-items" style="max-height: 150px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px;"></ul>
 
             <button id="btn_confirmar_cobro" class="btn-success" style="width: 100%; padding: 15px; font-size: 1.1rem; opacity: 0.5; pointer-events: none;" onclick="procesarCobroOrden()"><i class="ph ph-check-circle"></i> Finalizar y Entregar Vehículo</button>
         </div>
@@ -640,6 +683,252 @@
             <button class="btn-success" style="width:100%; padding: 15px; font-size: 1.1rem;" onclick="procesarPagoDeuda()"><i class="ph ph-check-circle"></i> Registrar Pago en Caja</button>
         </div>
     </div>
+    <!-- MODAL: BLOQUEAR TAREA CON MOTIVOS RÁPIDOS (1 TOQUE) -->
+    <div id="modal-bloquear-tarea" class="modal-overlay" style="display:none;">
+        <div class="modal-content" style="width: 480px; max-width: 95%;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 15px;">
+                <h3 style="margin: 0; color: var(--danger); font-size: 1.3rem;"><i class="ph ph-prohibit"></i> Bloquear Trabajo</h3>
+                <button onclick="cerrarModalBloqueo()" style="background: transparent; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);"><i class="ph ph-x"></i></button>
+            </div>
+            <p style="margin-top: 0; color: var(--text-muted);">Seleccione el motivo con un solo toque para pausar el cronómetro de trabajo:</p>
+            <input type="hidden" id="bloqueo_tarea_id">
+            
+            <div class="motivos-bloqueo-grid">
+                <button type="button" class="btn-motivo-bloqueo" onclick="confirmarBloqueoTarea('Falta repuesto')">
+                    <i class="ph ph-wrench"></i>
+                    <span>Falta Repuesto</span>
+                </button>
+                <button type="button" class="btn-motivo-bloqueo" onclick="confirmarBloqueoTarea('Falta herramienta')">
+                    <i class="ph ph-nut"></i>
+                    <span>Falta Herramienta</span>
+                </button>
+                <button type="button" class="btn-motivo-bloqueo" onclick="confirmarBloqueoTarea('Esperando autorización')">
+                    <i class="ph ph-user-circle-gear"></i>
+                    <span>Esperando Autorización</span>
+                </button>
+                <button type="button" class="btn-motivo-bloqueo" onclick="confirmarBloqueoTarea('Problema inesperado')">
+                    <i class="ph ph-warning-octagon"></i>
+                    <span>Problema Inesperado</span>
+                </button>
+                <button type="button" class="btn-motivo-bloqueo" onclick="confirmarBloqueoTarea('Esperando otro sector')">
+                    <i class="ph ph-hourglass-high"></i>
+                    <span>Esperando Otro Sector</span>
+                </button>
+                <button type="button" class="btn-motivo-bloqueo" onclick="confirmarBloqueoTarea('Otro motivo')">
+                    <i class="ph ph-question"></i>
+                    <span>Otro Motivo</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: CAPTURA DIRECTA DE FOTOS (ANTES / DURANTE / DESPUÉS) -->
+    <div id="modal-captura-foto" class="modal-overlay" style="display:none;">
+        <div class="modal-content" style="width: 480px; max-width: 95%;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 15px;">
+                <h3 style="margin: 0; color: var(--text-main); font-size: 1.3rem;"><i class="ph ph-camera"></i> Evidencia Fotográfica</h3>
+                <button onclick="document.getElementById('modal-captura-foto').style.display='none'" style="background: transparent; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);"><i class="ph ph-x"></i></button>
+            </div>
+            
+            <input type="hidden" id="foto_orden_id">
+            <input type="hidden" id="foto_tarea_id">
+            <input type="hidden" id="foto_categoria_actual" value="DURANTE">
+
+            <label style="margin-bottom: 8px;">Categoría de la Foto:</label>
+            <div class="chips-foto-categorias">
+                <button type="button" class="chip-foto-cat" id="chip_cat_antes" onclick="seleccionarCategoriaFoto('ANTES')">📷 ANTES</button>
+                <button type="button" class="chip-foto-cat activo" id="chip_cat_durante" onclick="seleccionarCategoriaFoto('DURANTE')">📷 DURANTE</button>
+                <button type="button" class="chip-foto-cat" id="chip_cat_despues" onclick="seleccionarCategoriaFoto('DESPUES')">📷 DESPUÉS</button>
+            </div>
+
+            <!-- Input invisible de cámara trasera directa -->
+            <input type="file" id="input_camara_directa" accept="image/*" capture="environment" style="display:none;" onchange="procesarFotoSeleccionada(this)">
+            
+            <button type="button" class="btn-primary btn-industrial-accion" style="margin-bottom: 15px;" onclick="document.getElementById('input_camara_directa').click()">
+                <i class="ph ph-camera"></i> ABRIR CÁMARA TRASERA
+            </button>
+
+            <!-- Previsualización -->
+            <div id="foto_preview_box" style="display: none; text-align: center; margin-bottom: 15px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border-color);">
+                <img id="foto_preview_img" src="" style="max-width: 100%; max-height: 250px; object-fit: contain; display: block; margin: 0 auto;">
+            </div>
+
+            <textarea id="foto_observacion" placeholder="Nota u observación opcional..." style="margin-bottom: 15px; min-height: 50px;"></textarea>
+            
+            <button type="button" id="btn_guardar_foto" class="btn-success btn-industrial-accion" style="display:none;" onclick="guardarFotoEvidencia()">
+                <i class="ph ph-floppy-disk"></i> GUARDAR EVIDENCIA
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL: GRABAR NOTA DE AUDIO -->
+    <div id="modal-grabar-audio" class="modal-overlay" style="display:none;">
+        <div class="modal-content" style="width: 440px; max-width: 95%;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 15px;">
+                <h3 style="margin: 0; color: var(--danger); font-size: 1.3rem;"><i class="ph ph-microphone"></i> Grabar Audio de Falla / Motor</h3>
+                <button onclick="cerrarModalAudio()" style="background: transparent; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);"><i class="ph ph-x"></i></button>
+            </div>
+            
+            <input type="hidden" id="audio_orden_id">
+            <input type="hidden" id="audio_tarea_id">
+
+            <div class="grabador-audio-box">
+                <div id="audio_onda_visual" class="grabando-onda" style="display:none;"><i class="ph ph-microphone"></i></div>
+                <div style="font-size: 2rem; font-weight: 900; font-family: monospace;" id="audio_timer_display">00:00</div>
+                <div id="audio_status_texto" style="font-weight: 700; color: var(--text-muted);">Toque GRABAR para comenzar</div>
+                
+                <audio id="audio_preview_player" controls style="display:none; width: 100%; margin-top: 10px;"></audio>
+            </div>
+
+            <div style="display: flex; gap: 10px; margin-top: 20px;">
+                <button type="button" id="btn_iniciar_grabacion" class="btn-danger btn-industrial-accion" style="flex:1;" onclick="iniciarGrabacionAudio()"><i class="ph ph-record"></i> GRABAR</button>
+                <button type="button" id="btn_detener_grabacion" class="btn-dark btn-industrial-accion" style="flex:1; display:none;" onclick="detenerGrabacionAudio()"><i class="ph ph-stop"></i> DETENER</button>
+            </div>
+
+            <button type="button" id="btn_guardar_audio" class="btn-success btn-industrial-accion" style="margin-top: 15px; display:none;" onclick="guardarAudioEvidencia()">
+                <i class="ph ph-check"></i> CONFIRMAR Y GUARDAR
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL: DICTADO POR VOZ -->
+    <div id="modal-dictar-nota" class="modal-overlay" style="display:none;">
+        <div class="modal-content" style="width: 460px; max-width: 95%;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 15px;">
+                <h3 style="margin: 0; color: var(--text-main); font-size: 1.3rem;"><i class="ph ph-microphone-stage"></i> Dictar por Voz</h3>
+                <button onclick="cerrarModalDictado()" style="background: transparent; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);"><i class="ph ph-x"></i></button>
+            </div>
+            
+            <input type="hidden" id="dictado_orden_id">
+            <input type="hidden" id="dictado_tarea_id">
+
+            <div id="dictado_feedback_visual" style="text-align: center; margin-bottom: 15px; padding: 10px; border-radius: 8px; font-weight: 800; background: rgba(0,0,0,0.03); color: var(--text-muted);">
+                Presione el micrófono y comience a hablar...
+            </div>
+
+            <textarea id="dictado_texto_resultado" placeholder="El texto dictado aparecerá aquí..." style="min-height: 120px; font-size: 1.1rem; padding: 15px; margin-bottom: 15px;"></textarea>
+
+            <div style="display: flex; gap: 10px;">
+                <button type="button" id="btn_toggle_dictado" class="btn-primary btn-industrial-accion" style="flex:1;" onclick="toggleDictadoVoz()">
+                    <i class="ph ph-microphone"></i> <span id="btn_toggle_dictado_txt">HABLAR</span>
+                </button>
+                <button type="button" class="btn-success btn-industrial-accion" style="flex:1;" onclick="guardarNotaDictada()">
+                    <i class="ph ph-check"></i> GUARDAR
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: PEDIDO DE REPUESTO / INSUMO AL DEPÓSITO -->
+    <div id="modal-pedir-repuesto" class="modal-overlay" style="display:none;">
+        <div class="modal-content" style="width: 480px; max-width: 95%;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 15px;">
+                <h3 style="margin: 0; color: var(--warning); font-size: 1.3rem;"><i class="ph ph-wrench"></i> Pedir Repuesto al Depósito</h3>
+                <button onclick="document.getElementById('modal-pedir-repuesto').style.display='none'" style="background: transparent; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);"><i class="ph ph-x"></i></button>
+            </div>
+
+            <input type="hidden" id="pedido_orden_id">
+            <input type="hidden" id="pedido_tarea_id">
+
+            <label>Repuesto o Insumo:</label>
+            <input type="text" id="pedido_repuesto_nombre" list="lista-repuestos-inventario" placeholder="Ej: Filtro de aceite, Pastillas..." style="font-size:1.1rem; padding:14px; margin-bottom:15px; width:100%; box-sizing:border-box;">
+
+            <label>Cantidad:</label>
+            <div style="display: flex; align-items: center; justify-content: center; gap: 15px; margin-bottom: 15px;">
+                <button type="button" class="btn-outline" style="width: 60px; height: 55px; font-size: 1.6rem; font-weight: bold;" onclick="ajustarCantPedido(-1)">-</button>
+                <input type="number" id="pedido_repuesto_cant" value="1" min="1" style="width: 100px; text-align: center; font-size: 1.6rem; font-weight: 900; margin: 0; height: 55px;" readonly>
+                <button type="button" class="btn-outline" style="width: 60px; height: 55px; font-size: 1.6rem; font-weight: bold;" onclick="ajustarCantPedido(1)">+</button>
+            </div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                <label style="margin:0;">Notas para el Encargado</label>
+                <button type="button" class="btn-outline" style="padding: 4px 10px; font-size: 0.8rem;" onclick="iniciarDictadoRapidoEn('pedido_repuesto_notas')"><i class="ph ph-microphone"></i> Dictar</button>
+            </div>
+            <textarea id="pedido_repuesto_notas" placeholder="Ej: Traer marca Bosch si hay disponible..." style="min-height: 60px; margin-bottom: 20px;"></textarea>
+
+            <button type="button" class="btn-primary btn-industrial-accion" onclick="enviarPedidoRepuesto()">
+                <i class="ph ph-paper-plane-tilt"></i> SOLICITAR AL ADMINISTRADOR
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL: CHECKLISTS DE TRABAJO TÁCTILES -->
+    <div id="modal-checklist-trabajo" class="modal-overlay" style="display:none;">
+        <div class="modal-content" style="width: 520px; max-width: 95%;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 15px;">
+                <div>
+                    <h3 style="margin: 0; font-size: 1.3rem;"><i class="ph ph-check-square-offset" style="color:var(--primary);"></i> Checklist de Trabajo</h3>
+                    <span id="checklist_conteo_progreso" style="font-size: 0.9rem; font-weight: 700; color: var(--success);">0/0 completadas</span>
+                </div>
+                <button onclick="document.getElementById('modal-checklist-trabajo').style.display='none'" style="background: transparent; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);"><i class="ph ph-x"></i></button>
+            </div>
+
+            <input type="hidden" id="checklist_orden_id">
+            <input type="hidden" id="checklist_tarea_id">
+
+            <div id="checklist_items_container" class="checklist-lista-tactil" style="max-height: 380px; overflow-y: auto;">
+                <!-- Se llena dinámicamente -->
+            </div>
+
+            <div style="display: flex; gap: 8px; margin-top: 15px;">
+                <input type="text" id="nuevo_item_checklist_txt" placeholder="Agregar punto de control..." style="margin:0; flex:1;">
+                <button type="button" class="btn-primary" onclick="agregarItemChecklist()"><i class="ph ph-plus"></i></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: REPORTAR PROBLEMA EN VEHÍCULO -->
+    <div id="modal-reportar-problema" class="modal-overlay" style="display:none;">
+        <div class="modal-content" style="width: 480px; max-width: 95%;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 15px;">
+                <h3 style="margin: 0; color: var(--danger); font-size: 1.3rem;"><i class="ph ph-warning-octagon"></i> Reportar Problema Detectado</h3>
+                <button onclick="document.getElementById('modal-reportar-problema').style.display='none'" style="background: transparent; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);"><i class="ph ph-x"></i></button>
+            </div>
+
+            <input type="hidden" id="problema_orden_id">
+            <input type="hidden" id="problema_tarea_id">
+
+            <p style="margin-top: 0; color: var(--text-muted); font-size: 0.95rem;">El administrador recibirá una alerta inmediata en su pantalla.</p>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                <label style="margin:0;">Descripción del Hallazgo:</label>
+                <button type="button" class="btn-outline" style="padding: 4px 10px; font-size: 0.8rem;" onclick="iniciarDictadoRapidoEn('problema_descripcion')"><i class="ph ph-microphone"></i> Dictar</button>
+            </div>
+            <textarea id="problema_descripcion" placeholder="Ej: Se detectó pérdida de aceite en retén de bancada..." style="min-height: 90px; margin-bottom: 15px; font-size:1rem;"></textarea>
+
+            <div style="background: rgba(220, 38, 38, 0.05); border: 1px dashed var(--danger); padding: 12px; border-radius: 8px; margin-bottom: 20px;">
+                <label style="display: flex; align-items: center; gap: 10px; margin: 0; cursor: pointer; text-transform: none; font-weight: 700; color: var(--text-main);">
+                    <input type="checkbox" id="problema_sugerir_presupuesto" style="width: 22px; height: 22px; margin: 0; accent-color: var(--primary);">
+                    <span>Sugerir para agregar al presupuesto del cliente (Pendiente de Aprobación por Admin)</span>
+                </label>
+            </div>
+
+            <button type="button" class="btn-danger btn-industrial-accion" onclick="enviarReporteProblema()">
+                <i class="ph ph-bell-ringing"></i> ENVIAR ALERTA AL ADMINISTRADOR
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL: ALERTAS ACTIVAS DEL TALLER (Panel Admin) -->
+    <div id="modal-alertas-admin" class="modal-overlay" style="display:none;">
+        <div class="modal-content" style="width: 650px; max-width: 95%;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 15px;">
+                <h3 style="margin: 0; color: var(--danger); font-size: 1.3rem;"><i class="ph ph-warning"></i> Alertas y Solicitudes del Taller</h3>
+                <button onclick="document.getElementById('modal-alertas-admin').style.display='none'" style="background: transparent; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-muted);"><i class="ph ph-x"></i></button>
+            </div>
+
+            <div id="contenedor_lista_alertas_admin" style="max-height: 420px; overflow-y: auto;">
+                <p style="text-align: center; color: var(--text-muted);">Cargando alertas en vivo...</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST FLOTANTE CON BOTÓN DESHACER (Protección Accidental 5s) -->
+    <div id="toast_undo_container" style="position: fixed; bottom: 25px; left: 50%; transform: translateX(-50%); z-index: 100000; display: none; background: #18181b; color: white; padding: 14px 22px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); border: 1px solid #3f3f46; display: flex; align-items: center; gap: 15px;">
+        <span id="toast_undo_texto">Tarea terminada</span>
+        <button type="button" id="btn_toast_undo" class="btn-primary" style="padding: 6px 14px; font-weight: 800; font-size: 0.9rem;" onclick="ejecutarDeshacerAccion()">DESHACER (<span id="toast_undo_timer">5</span>s)</button>
+    </div>
+
     <!-- PANTALLA MODO TV -->
     <div id="pantalla-tv" style="display: none;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">

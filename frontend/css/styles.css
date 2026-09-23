@@ -105,6 +105,11 @@
 .tv-task { background: #27272a; padding: 12px; border-radius: 6px; margin-bottom: 8px; font-size: 1.2rem; display: flex; justify-content: space-between; align-items: center; }
 .tv-task-proceso { border-left: 5px solid var(--warning); }
 .tv-task-pendiente { border-left: 5px solid var(--danger); opacity: 0.6; }
+.tv-task-bloqueada { border-left: 5px solid #ef4444; background: rgba(239, 68, 68, 0.2); animation: pulsoBloqueo 2s infinite ease-in-out; }
+@keyframes pulsoBloqueo {
+    0%, 100% { border-color: #ef4444; }
+    50% { border-color: #f87171; box-shadow: 0 0 10px rgba(239, 68, 68, 0.5); }
+}
 
 /* --- ADAPTACIÓN PARA CELULARES (MOBILE FIRST) --- */
 .btn-menu-movil, .btn-cerrar-menu {
@@ -278,13 +283,19 @@
     margin-bottom: 15px;
 }
 
-/* 3. Modo Oscuro Total (Para inputs, selects, modales y tarjetas) */
+/* 3. Modo Oscuro Total (Para inputs, selects, modales, tablas y tarjetas) */
 body.dark-mode input, 
 body.dark-mode select, 
 body.dark-mode textarea {
     background-color: #27272a !important; /* Gris oscuro, no negro puro */
     color: #f4f4f5 !important;
     border: 1px solid #3f3f46 !important;
+}
+
+body.dark-mode select option,
+body.dark-mode select optgroup {
+    background-color: #18181b !important;
+    color: #f4f4f5 !important;
 }
 
 body.dark-mode input::placeholder, 
@@ -294,7 +305,8 @@ body.dark-mode textarea::placeholder {
 
 body.dark-mode .modal-content, 
 body.dark-mode .card,
-body.dark-mode .stat-card {
+body.dark-mode .stat-card,
+body.dark-mode .tarjeta-orden {
     background-color: #18181b !important;
     border-color: #27272a !important;
     color: #e4e4e7 !important;
@@ -303,6 +315,68 @@ body.dark-mode .stat-card {
 body.dark-mode th {
     background-color: #27272a !important;
     color: #f4f4f5 !important;
+    border-color: #3f3f46 !important;
+}
+
+body.dark-mode td {
+    border-color: #27272a !important;
+}
+
+body.dark-mode .tabla-profesional tbody tr:hover {
+    background-color: rgba(255, 255, 255, 0.03);
+}
+
+/* Forzar legibilidad en textos e iconos que usen var(--dark) */
+body.dark-mode [style*="color: var(--dark)"],
+body.dark-mode [style*="color:var(--dark)"] {
+    color: var(--text-main) !important;
+}
+
+/* Botones oscuros y outline en modo oscuro */
+body.dark-mode .btn-dark {
+    background-color: #27272a !important;
+    color: #f4f4f5 !important;
+    border: 1px solid #3f3f46 !important;
+}
+body.dark-mode .btn-dark:hover {
+    background-color: #3f3f46 !important;
+}
+
+body.dark-mode .btn-outline {
+    border-color: #3f3f46 !important;
+    color: #f4f4f5 !important;
+}
+body.dark-mode .btn-outline:hover {
+    background-color: #27272a !important;
+}
+
+/* Columnas de tableros y kanban en modo oscuro */
+body.dark-mode .columna-tablero,
+body.dark-mode .kanban-col {
+    background-color: rgba(255, 255, 255, 0.02) !important;
+    border-color: #27272a !important;
+}
+
+/* Fondos suaves en modo oscuro */
+body.dark-mode [style*="background: rgba(0,0,0,0.02)"],
+body.dark-mode [style*="background: rgba(0, 0, 0, 0.02)"],
+body.dark-mode [style*="background: rgba(0,0,0,0.01)"] {
+    background-color: rgba(255, 255, 255, 0.03) !important;
+    border-color: var(--border-color) !important;
+}
+
+/* Cajas blancas adaptadas a tarjeta oscura (salvo el QR que requiere fondo blanco para escaneo) */
+body.dark-mode .vista-movil div[style*="background: white"],
+body.dark-mode .vista-movil div[style*="background:white"],
+body.dark-mode .modal-content div[style*="background: white"],
+body.dark-mode .modal-content ul[style*="background: white"] {
+    background-color: var(--bg-card) !important;
+    border-color: var(--border-color) !important;
+    color: var(--text-main) !important;
+}
+
+body.dark-mode #contenedor-codigo-qr {
+    background-color: #ffffff !important;
 }
 
 /* 4. Etiqueta visual para deudores (Fiado) */
@@ -315,4 +389,365 @@ body.dark-mode th {
     font-size: 0.75rem;
     font-weight: bold;
     margin-left: 8px;
+}
+
+/* ============================================================
+   MODO TRABAJO INDUSTRIAL (Móvil / Tablet Mecánicos)
+   ============================================================ */
+
+/* Barra de sesión del mecánico */
+.barra-sesion-mecanico {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    padding: 12px 18px;
+    border-radius: 12px;
+    margin-bottom: 20px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+}
+.sesion-mecanico-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text-main);
+}
+.punto-conectado {
+    width: 12px;
+    height: 12px;
+    background-color: var(--success);
+    border-radius: 50%;
+    display: inline-block;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25);
+    animation: pulsoVerde 2s infinite;
+}
+@keyframes pulsoVerde {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.6; transform: scale(1.15); }
+}
+
+/* Tarjeta Gigante de Tarea Industrial */
+.tarea-industrial-card {
+    background: var(--bg-card);
+    border: 2px solid var(--border-color);
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 22px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    position: relative;
+    overflow: hidden;
+}
+.tarea-industrial-card.estado-en-proceso {
+    border-color: var(--success);
+    box-shadow: 0 6px 20px rgba(16, 185, 129, 0.18);
+}
+.tarea-industrial-card.estado-bloqueada {
+    border-color: var(--danger);
+    box-shadow: 0 6px 20px rgba(239, 68, 68, 0.18);
+    background: rgba(239, 68, 68, 0.02);
+}
+.tarea-industrial-card.estado-pausada {
+    border-color: var(--warning);
+    box-shadow: 0 6px 20px rgba(245, 158, 11, 0.15);
+}
+.tarea-industrial-card.estado-terminada {
+    border-color: #059669;
+    opacity: 0.85;
+}
+
+/* Encabezado del auto dentro de la tarjeta */
+.auto-banner-tarea {
+    background: rgba(0, 0, 0, 0.04);
+    padding: 12px 16px;
+    border-radius: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border: 1px solid var(--border-color);
+}
+body.dark-mode .auto-banner-tarea {
+    background: rgba(255, 255, 255, 0.04);
+}
+.auto-banner-marca {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--text-main);
+}
+.auto-banner-patente {
+    background: #000;
+    color: #fff;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-weight: 900;
+    font-size: 1rem;
+    letter-spacing: 1px;
+}
+body.dark-mode .auto-banner-patente {
+    background: #27272a;
+    border: 1px solid #3f3f46;
+}
+
+/* Título de tarea gigante */
+.tarea-titulo-gigante {
+    font-size: 1.45rem;
+    font-weight: 900;
+    line-height: 1.25;
+    color: var(--text-main);
+    margin: 4px 0;
+}
+
+/* Cronómetro industrial */
+.cronometro-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(0, 0, 0, 0.03);
+    padding: 12px 18px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+}
+body.dark-mode .cronometro-box {
+    background: rgba(255, 255, 255, 0.03);
+}
+.crono-timer {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 1.6rem;
+    font-weight: 900;
+    letter-spacing: 1px;
+    color: var(--text-main);
+}
+.crono-badge {
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    font-weight: 800;
+    text-transform: uppercase;
+}
+
+/* Botonera de Acción Primaria (Grande para Guantes) */
+.btn-industrial-accion {
+    min-height: 56px;
+    font-size: 1.15rem;
+    font-weight: 800;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    transition: transform 0.1s, filter 0.2s;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.btn-industrial-accion:active {
+    transform: scale(0.97);
+}
+
+/* Grilla de Herramientas Rápidas (1 Toque) */
+.herramientas-rapidas-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(95px, 1fr));
+    gap: 10px;
+    margin-top: 8px;
+}
+.btn-herramienta-rapida {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    color: var(--text-main);
+    padding: 12px 6px;
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+    user-select: none;
+}
+.btn-herramienta-rapida i {
+    font-size: 1.6rem;
+}
+.btn-herramienta-rapida:active {
+    background: rgba(0,0,0,0.06);
+}
+body.dark-mode .btn-herramienta-rapida:active {
+    background: rgba(255,255,255,0.08);
+}
+
+/* Grilla de Motivos de Bloqueo (Tiles Grandes) */
+.motivos-bloqueo-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    margin-top: 15px;
+}
+.btn-motivo-bloqueo {
+    min-height: 80px;
+    background: var(--bg-card);
+    border: 2px solid var(--border-color);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--text-main);
+    text-align: center;
+    cursor: pointer;
+}
+.btn-motivo-bloqueo i {
+    font-size: 2rem;
+    color: var(--danger);
+}
+.btn-motivo-bloqueo:active {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: var(--danger);
+}
+
+/* Selector Rápido de Categorías de Foto */
+.chips-foto-categorias {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 15px;
+}
+.chip-foto-cat {
+    flex: 1;
+    padding: 12px 6px;
+    border: 2px solid var(--border-color);
+    background: var(--bg-card);
+    color: var(--text-main);
+    border-radius: 8px;
+    font-weight: 800;
+    font-size: 0.9rem;
+    cursor: pointer;
+    text-align: center;
+}
+.chip-foto-cat.activo {
+    border-color: var(--primary);
+    background: rgba(220, 38, 38, 0.1);
+    color: var(--primary);
+}
+
+/* Checklist Táctil */
+.checklist-lista-tactil {
+    list-style: none;
+    padding: 0;
+    margin: 15px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.checklist-item-tactil {
+    background: var(--bg-card);
+    border: 2px solid var(--border-color);
+    border-radius: 10px;
+    padding: 16px 18px;
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    font-size: 1.1rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.2s;
+    color: var(--text-main);
+}
+.checklist-item-tactil.completado {
+    border-color: var(--success);
+    background: rgba(16, 185, 129, 0.05);
+    text-decoration: line-through;
+    color: var(--text-muted);
+}
+.checklist-checkbox-grande {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    border: 2px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    color: white;
+    background: var(--bg-body);
+}
+.checklist-item-tactil.completado .checklist-checkbox-grande {
+    background: var(--success);
+    border-color: var(--success);
+}
+
+/* Grabador de Audio Táctil */
+.grabador-audio-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 15px;
+    padding: 20px;
+    background: var(--bg-body);
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+}
+.grabando-onda {
+    width: 80px;
+    height: 80px;
+    border-radius: 50%;
+    background: var(--danger);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 2.2rem;
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+    animation: ondaGrabando 1.5s infinite;
+}
+@keyframes ondaGrabando {
+    0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+    70% { transform: scale(1.05); box-shadow: 0 0 0 20px rgba(239, 68, 68, 0); }
+    100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+}
+
+/* Barra de Sincronización Offline */
+.barra-sync-offline {
+    background: #f59e0b;
+    color: #000;
+    padding: 10px 16px;
+    font-weight: 800;
+    font-size: 0.9rem;
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    border-bottom: 2px solid #d97706;
+}
+
+/* Alerta Admin Badge */
+.badge-alerta-taller {
+    background-color: var(--danger);
+    color: white;
+    border-radius: 10px;
+    padding: 2px 8px;
+    font-size: 0.8rem;
+    font-weight: 800;
+    margin-left: 6px;
+    animation: pulsoRojo 2s infinite;
+    display: inline-block;
+}
+@keyframes pulsoRojo {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.2); }
 }

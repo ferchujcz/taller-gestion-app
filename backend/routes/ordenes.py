@@ -3,8 +3,12 @@ from sqlalchemy.orm import Session
 from backend.database import SessionLocal
 from backend import models, schemas
 import datetime
-from backend.models import OrdenTrabajo, DetalleOrden, Vehiculo, Tarea, Empleado
-from backend.schemas import TareaCreate, TareaUpdateEstado 
+from backend.models import OrdenTrabajo, DetalleOrden, Vehiculo, Tarea, Empleado, EvidenciaOrden, PedidoRepuesto, ChecklistOrdenItem
+from backend.schemas import (
+    TareaCreate, TareaUpdateEstado, EvidenciaCreate,
+    PedidoRepuestoCreate, PedidoRepuestoUpdateEstado,
+    ChecklistItemCreate, ChecklistItemToggle
+)
 from backend.dependencies import obtener_taller_actual, obtener_taller_opcional
 
 router = APIRouter()
@@ -56,7 +60,7 @@ def leer_qr_box(nombre_box: str, db: Session = Depends(get_db), taller_actual: i
         models.OrdenTrabajo.ubicacion == nombre_box,
         models.OrdenTrabajo.estado == "En Box"
     )
-    if taller_actual:
+    if taller_actual and isinstance(taller_actual, int):
         query = query.filter(models.OrdenTrabajo.taller_id == taller_actual)
     orden = query.order_by(models.OrdenTrabajo.id.desc()).first()
 
@@ -191,16 +195,20 @@ def crear_tarea(datos: TareaCreate, db: Session = Depends(get_db), taller_actual
 @router.get("/tareas/", tags=["Tablero Tareas"])
 def obtener_todas_las_tareas(empleado_id: int = None, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
     query = db.query(Tarea)
-    if taller_actual:
+    if taller_actual and isinstance(taller_actual, int):
         query = query.filter(Tarea.taller_id == taller_actual)
-    elif empleado_id:
+    if empleado_id:
         query = query.filter(Tarea.empleado_id == empleado_id)
     tareas = query.all()
     resultado = []
     for t in tareas:
         patente = t.orden.vehiculo.patente if t.orden and t.orden.vehiculo else ""
-        marca_modelo = f"{t.orden.vehiculo.marca} {t.orden.vehiculo.modelo}" if t.orden and t.orden.vehiculo else "Desconocido"
+        marca = t.orden.vehiculo.marca if t.orden and t.orden.vehiculo else ""
+        modelo = t.orden.vehiculo.modelo if t.orden and t.orden.vehiculo else ""
+        marca_modelo = f"{marca} {modelo}".strip() or "Desconocido"
         vehiculo_full = f"{patente} - {marca_modelo}".strip(" -") if patente else marca_modelo
+        cliente = t.orden.vehiculo.dueño.nombre if t.orden and t.orden.vehiculo and t.orden.vehiculo.dueño else "Cliente General"
+        falla = t.orden.descripcion_falla if t.orden else ""
         resultado.append({
             "id": t.id,
             "orden_id": t.orden_id,
@@ -209,20 +217,264 @@ def obtener_todas_las_tareas(empleado_id: int = None, db: Session = Depends(get_
             "estado": t.estado,
             "mecanico": t.empleado.nombre if t.empleado else "Sin Asignar",
             "vehiculo": vehiculo_full,
+            "vehiculo_marca_modelo": marca_modelo,
             "patente": patente,
-            "box": t.orden.ubicacion if t.orden else "General"
+            "cliente": cliente,
+            "falla": falla,
+            "box": t.orden.ubicacion if t.orden else "General",
+            "fecha_inicio": t.fecha_inicio.isoformat() if t.fecha_inicio else None,
+            "fecha_fin": t.fecha_fin.isoformat() if t.fecha_fin else None,
+            "segundos_trabajados": t.segundos_trabajados or 0,
+            "segundos_bloqueados": t.segundos_bloqueados or 0,
+            "motivo_bloqueo": t.motivo_bloqueo,
+            "ultimo_cambio_estado": t.ultimo_cambio_estado.isoformat() if t.ultimo_cambio_estado else None
         })
     return resultado
 
 @router.put("/tareas/{tarea_id}", tags=["Tablero Tareas"])
 def actualizar_estado_tarea(tarea_id: int, datos: TareaUpdateEstado, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
     query = db.query(Tarea).filter(Tarea.id == tarea_id)
-    if taller_actual:
+    if taller_actual and isinstance(taller_actual, int):
         query = query.filter(Tarea.taller_id == taller_actual)
     tarea = query.first()
     if not tarea:
         raise HTTPException(status_code=404, detail="Tarea no encontrada")
 
-    tarea.estado = datos.estado
+    ahora = datetime.datetime.utcnow()
+    estado_anterior = tarea.estado
+    nuevo_estado = datos.estado
+
+    # Acumular segundos según estado previo
+    if tarea.ultimo_cambio_estado:
+        delta = int((ahora - tarea.ultimo_cambio_estado).total_seconds())
+        if delta > 0:
+            if estado_anterior == 'En Proceso':
+                tarea.segundos_trabajados = (tarea.segundos_trabajados or 0) + delta
+            elif estado_anterior == 'Bloqueada':
+                tarea.segundos_bloqueados = (tarea.segundos_bloqueados or 0) + delta
+
+    if nuevo_estado == 'En Proceso':
+        if not tarea.fecha_inicio:
+            tarea.fecha_inicio = ahora
+        tarea.motivo_bloqueo = None
+    elif nuevo_estado == 'Bloqueada':
+        tarea.motivo_bloqueo = datos.motivo_bloqueo or "Trabajo bloqueado"
+    elif nuevo_estado == 'Terminada':
+        tarea.fecha_fin = ahora
+        tarea.motivo_bloqueo = None
+    elif nuevo_estado == 'Pendiente':
+        tarea.motivo_bloqueo = None
+
+    tarea.estado = nuevo_estado
+    tarea.ultimo_cambio_estado = ahora
     db.commit()
-    return {"mensaje": f"Tarea marcada como {datos.estado}"}
+    db.refresh(tarea)
+    return {
+        "mensaje": f"Tarea marcada como {datos.estado}",
+        "estado": tarea.estado,
+        "segundos_trabajados": tarea.segundos_trabajados or 0,
+        "segundos_bloqueados": tarea.segundos_bloqueados or 0,
+        "motivo_bloqueo": tarea.motivo_bloqueo
+    }
+
+
+# ==========================================
+# EVIDENCIAS MULTIMEDIA (FOTOS, AUDIOS, NOTAS)
+# ==========================================
+@router.post("/ordenes/{orden_id}/evidencias", tags=["Evidencias"])
+def crear_evidencia(orden_id: int, datos: EvidenciaCreate, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    orden = db.query(OrdenTrabajo).filter(OrdenTrabajo.id == orden_id)
+    if taller_actual and isinstance(taller_actual, int):
+        orden = orden.filter(OrdenTrabajo.taller_id == taller_actual)
+    orden_obj = orden.first()
+    if not orden_obj:
+        raise HTTPException(status_code=404, detail="Orden no encontrada")
+
+    nueva_evidencia = EvidenciaOrden(
+        taller_id=orden_obj.taller_id,
+        orden_id=orden_id,
+        tarea_id=datos.tarea_id,
+        empleado_id=datos.empleado_id,
+        tipo=datos.tipo,
+        categoria=datos.categoria or "DURANTE",
+        contenido=datos.contenido,
+        observacion=datos.observacion,
+        sugerir_presupuesto=datos.sugerir_presupuesto or False
+    )
+    db.add(nueva_evidencia)
+    db.commit()
+    db.refresh(nueva_evidencia)
+    return {"mensaje": "Evidencia guardada exitosamente", "id": nueva_evidencia.id}
+
+@router.get("/ordenes/{orden_id}/evidencias", tags=["Evidencias"])
+def obtener_evidencias_orden(orden_id: int, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    query = db.query(EvidenciaOrden).filter(EvidenciaOrden.orden_id == orden_id)
+    if taller_actual and isinstance(taller_actual, int):
+        query = query.filter(EvidenciaOrden.taller_id == taller_actual)
+    evidencias = query.order_by(EvidenciaOrden.fecha.desc()).all()
+    res = []
+    for e in evidencias:
+        res.append({
+            "id": e.id,
+            "tipo": e.tipo,
+            "categoria": e.categoria,
+            "contenido": e.contenido,
+            "observacion": e.observacion,
+            "sugerir_presupuesto": e.sugerir_presupuesto,
+            "empleado": e.empleado.nombre if e.empleado else "Mecánico",
+            "tarea": e.tarea.descripcion if e.tarea else None,
+            "fecha": e.fecha.isoformat() if e.fecha else None
+        })
+    return res
+
+
+# ==========================================
+# PEDIDOS DE REPUESTOS
+# ==========================================
+@router.post("/ordenes/{orden_id}/pedidos-repuestos", tags=["Repuestos"])
+def crear_pedido_repuesto(orden_id: int, datos: PedidoRepuestoCreate, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    orden = db.query(OrdenTrabajo).filter(OrdenTrabajo.id == orden_id)
+    if taller_actual and isinstance(taller_actual, int):
+        orden = orden.filter(OrdenTrabajo.taller_id == taller_actual)
+    orden_obj = orden.first()
+    if not orden_obj:
+        raise HTTPException(status_code=404, detail="Orden no encontrada")
+
+    nuevo_pedido = PedidoRepuesto(
+        taller_id=orden_obj.taller_id,
+        orden_id=orden_id,
+        tarea_id=datos.tarea_id,
+        empleado_id=datos.empleado_id,
+        repuesto_nombre=datos.repuesto_nombre,
+        cantidad=datos.cantidad or 1,
+        notas=datos.notas,
+        estado="Pendiente"
+    )
+    db.add(nuevo_pedido)
+    db.commit()
+    db.refresh(nuevo_pedido)
+    return {"mensaje": "Pedido de repuesto enviado con éxito", "id": nuevo_pedido.id}
+
+@router.get("/pedidos-repuestos/", tags=["Repuestos"])
+def obtener_pedidos_repuestos(db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    query = db.query(PedidoRepuesto)
+    if taller_actual and isinstance(taller_actual, int):
+        query = query.filter(PedidoRepuesto.taller_id == taller_actual)
+    pedidos = query.order_by(PedidoRepuesto.fecha.desc()).all()
+    res = []
+    for p in pedidos:
+        patente = p.orden.vehiculo.patente if p.orden and p.orden.vehiculo else ""
+        box = p.orden.ubicacion if p.orden else "General"
+        res.append({
+            "id": p.id,
+            "orden_id": p.orden_id,
+            "repuesto_nombre": p.repuesto_nombre,
+            "cantidad": p.cantidad,
+            "estado": p.estado,
+            "notas": p.notas,
+            "patente": patente,
+            "box": box,
+            "mecanico": p.empleado.nombre if p.empleado else "Mecánico",
+            "tarea": p.tarea.descripcion if p.tarea else "",
+            "fecha": p.fecha.isoformat() if p.fecha else None
+        })
+    return res
+
+@router.put("/pedidos-repuestos/{pedido_id}/estado", tags=["Repuestos"])
+def actualizar_estado_pedido_repuesto(pedido_id: int, datos: PedidoRepuestoUpdateEstado, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    query = db.query(PedidoRepuesto).filter(PedidoRepuesto.id == pedido_id)
+    if taller_actual and isinstance(taller_actual, int):
+        query = query.filter(PedidoRepuesto.taller_id == taller_actual)
+    pedido = query.first()
+    if not pedido:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    pedido.estado = datos.estado
+    db.commit()
+    return {"mensaje": f"Pedido actualizado a: {datos.estado}"}
+
+
+# ==========================================
+# CHECKLISTS DE TRABAJO
+# ==========================================
+@router.get("/ordenes/{orden_id}/checklists", tags=["Checklists"])
+def obtener_checklists_orden(orden_id: int, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    query = db.query(ChecklistOrdenItem).filter(ChecklistOrdenItem.orden_id == orden_id)
+    if taller_actual and isinstance(taller_actual, int):
+        query = query.filter(ChecklistOrdenItem.taller_id == taller_actual)
+    items = query.all()
+    return [{
+        "id": i.id,
+        "descripcion": i.descripcion,
+        "completado": i.completado,
+        "tarea_id": i.tarea_id
+    } for i in items]
+
+@router.post("/ordenes/{orden_id}/checklists", tags=["Checklists"])
+def agregar_item_checklist(orden_id: int, datos: ChecklistItemCreate, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    orden = db.query(OrdenTrabajo).filter(OrdenTrabajo.id == orden_id)
+    if taller_actual and isinstance(taller_actual, int):
+        orden = orden.filter(OrdenTrabajo.taller_id == taller_actual)
+    orden_obj = orden.first()
+    if not orden_obj:
+        raise HTTPException(status_code=404, detail="Orden no encontrada")
+
+    nuevo_item = ChecklistOrdenItem(
+        taller_id=orden_obj.taller_id,
+        orden_id=orden_id,
+        tarea_id=datos.tarea_id,
+        descripcion=datos.descripcion,
+        completado=False
+    )
+    db.add(nuevo_item)
+    db.commit()
+    db.refresh(nuevo_item)
+    return {"mensaje": "Ítem agregado al checklist", "id": nuevo_item.id}
+
+@router.put("/checklists/{item_id}/toggle", tags=["Checklists"])
+def toggle_item_checklist(item_id: int, datos: ChecklistItemToggle, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    item = db.query(ChecklistOrdenItem).filter(ChecklistOrdenItem.id == item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Ítem no encontrado")
+    item.completado = datos.completado
+    item.fecha_completado = datetime.datetime.utcnow() if datos.completado else None
+    db.commit()
+    return {"mensaje": "Estado de checklist actualizado", "completado": item.completado}
+
+
+# ==========================================
+# RESUMEN DE ALERTAS EN TIEMPO REAL PARA EL TALLER
+# ==========================================
+@router.get("/alertas-taller", tags=["Alertas"])
+def obtener_alertas_taller(db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    q_tareas = db.query(Tarea).filter(Tarea.estado == "Bloqueada")
+    q_repuestos = db.query(PedidoRepuesto).filter(PedidoRepuesto.estado == "Pendiente")
+    q_problemas = db.query(EvidenciaOrden).filter(EvidenciaOrden.tipo == "PROBLEMA")
+    if taller_actual and isinstance(taller_actual, int):
+        q_tareas = q_tareas.filter(Tarea.taller_id == taller_actual)
+        q_repuestos = q_repuestos.filter(PedidoRepuesto.taller_id == taller_actual)
+        q_problemas = q_problemas.filter(EvidenciaOrden.taller_id == taller_actual)
+
+    tareas_bloqueadas = q_tareas.all()
+    repuestos_pendientes = q_repuestos.all()
+    problemas_recientes = q_problemas.order_by(EvidenciaOrden.fecha.desc()).limit(10).all()
+
+    return {
+        "conteo_bloqueadas": len(tareas_bloqueadas),
+        "conteo_repuestos_pendientes": len(repuestos_pendientes),
+        "conteo_problemas": len(problemas_recientes),
+        "tareas_bloqueadas": [{
+            "id": t.id,
+            "descripcion": t.descripcion,
+            "motivo": t.motivo_bloqueo,
+            "mecanico": t.empleado.nombre if t.empleado else "Mecánico",
+            "box": t.orden.ubicacion if t.orden else "General",
+            "patente": t.orden.vehiculo.patente if t.orden and t.orden.vehiculo else ""
+        } for t in tareas_bloqueadas],
+        "repuestos_pendientes": [{
+            "id": r.id,
+            "repuesto": r.repuesto_nombre,
+            "cantidad": r.cantidad,
+            "box": r.orden.ubicacion if r.orden else "General",
+            "mecanico": r.empleado.nombre if r.empleado else "Mecánico"
+        } for r in repuestos_pendientes]
+    }

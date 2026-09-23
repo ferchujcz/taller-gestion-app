@@ -164,7 +164,15 @@ class Tarea(Base):
     empleado_id = Column(Integer, ForeignKey("empleados.id"), nullable=True) # Puede estar sin asignar al principio
     
     descripcion = Column(String)
-    estado = Column(String, default="Pendiente") # Pendiente, En Proceso, Terminada
+    estado = Column(String, default="Pendiente") # Pendiente, En Proceso, Pausada, Bloqueada, Terminada
+    
+    # Control de tiempos y bloqueo (Modo Trabajo)
+    fecha_inicio = Column(DateTime, nullable=True)
+    fecha_fin = Column(DateTime, nullable=True)
+    segundos_trabajados = Column(Integer, default=0)
+    segundos_bloqueados = Column(Integer, default=0)
+    motivo_bloqueo = Column(String, nullable=True)
+    ultimo_cambio_estado = Column(DateTime, default=datetime.utcnow)
     
     # Relaciones para que SQLAlchemy traiga los datos fácil
     orden = relationship("OrdenTrabajo")
@@ -182,3 +190,50 @@ class Inventario(Base):
     precio_costo = Column(Float, default=0.0)
     precio_venta = Column(Float, default=0.0)
     taller_id = Column(Integer, ForeignKey("talleres.id"), default=1)
+
+class EvidenciaOrden(Base):
+    __tablename__ = "evidencias_orden"
+    id = Column(Integer, primary_key=True, index=True)
+    taller_id = Column(Integer, ForeignKey("talleres.id"), default=1)
+    orden_id = Column(Integer, ForeignKey("ordenes_trabajo.id"))
+    tarea_id = Column(Integer, ForeignKey("tareas.id"), nullable=True)
+    empleado_id = Column(Integer, ForeignKey("empleados.id"), nullable=True)
+    tipo = Column(String) # "FOTO", "AUDIO", "NOTA", "PROBLEMA"
+    categoria = Column(String, nullable=True) # "ANTES", "DURANTE", "DESPUES", "DIAGNOSTICO", "PROBLEMA"
+    contenido = Column(Text) # Base64 Data URL or text note
+    observacion = Column(String, nullable=True)
+    sugerir_presupuesto = Column(Boolean, default=False)
+    fecha = Column(DateTime, default=datetime.utcnow)
+
+    orden = relationship("OrdenTrabajo")
+    empleado = relationship("Empleado")
+    tarea = relationship("Tarea")
+
+class PedidoRepuesto(Base):
+    __tablename__ = "pedidos_repuestos"
+    id = Column(Integer, primary_key=True, index=True)
+    taller_id = Column(Integer, ForeignKey("talleres.id"), default=1)
+    orden_id = Column(Integer, ForeignKey("ordenes_trabajo.id"))
+    tarea_id = Column(Integer, ForeignKey("tareas.id"), nullable=True)
+    empleado_id = Column(Integer, ForeignKey("empleados.id"), nullable=True)
+    repuesto_nombre = Column(String)
+    cantidad = Column(Integer, default=1)
+    estado = Column(String, default="Pendiente") # "Pendiente", "En Preparación", "Entregado", "Cancelado"
+    notas = Column(String, nullable=True)
+    fecha = Column(DateTime, default=datetime.utcnow)
+
+    orden = relationship("OrdenTrabajo")
+    empleado = relationship("Empleado")
+    tarea = relationship("Tarea")
+
+class ChecklistOrdenItem(Base):
+    __tablename__ = "checklists_orden"
+    id = Column(Integer, primary_key=True, index=True)
+    taller_id = Column(Integer, ForeignKey("talleres.id"), default=1)
+    orden_id = Column(Integer, ForeignKey("ordenes_trabajo.id"))
+    tarea_id = Column(Integer, ForeignKey("tareas.id"), nullable=True)
+    descripcion = Column(String)
+    completado = Column(Boolean, default=False)
+    fecha_completado = Column(DateTime, nullable=True)
+
+    orden = relationship("OrdenTrabajo")

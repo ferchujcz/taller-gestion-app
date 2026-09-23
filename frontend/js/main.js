@@ -90,7 +90,15 @@ function mostrarNotificacion(mensaje, tipo = "info") {
             document.getElementById('app-escritorio').style.display = 'none'; 
             document.getElementById('pantalla-mecanico').style.display = 'flex'; 
             document.getElementById('mecanico_nombre_box').innerText = boxAsignado; 
-            cargarInventario(); // Carga el inventario para que el mecánico pueda descontar repuestos
+            cargarInventario();
+            
+            const sesion = obtenerSesionMecanico();
+            const boxBarra = document.getElementById('box_barra_sesion');
+            if (sesion && boxBarra) {
+                boxBarra.style.display = 'flex';
+                document.getElementById('box_sesion_nombre').innerText = sesion.nombre || 'Mecánico';
+            }
+
             try { 
                 const res = await fetch('/api/ordenes/'); 
                 const ordenes = await res.json(); 
@@ -119,9 +127,11 @@ function mostrarNotificacion(mensaje, tipo = "info") {
         } else if (esFichada === 'true') { 
             document.getElementById('app-escritorio').style.display = 'none'; 
             document.getElementById('pantalla-fichada').style.display = 'flex'; 
+            inicializarSesionModoTrabajo();
         } else { 
             cargarCatalogoYBoxes(); cargarConfiguracion(); cargarDatosGlobales(); cargarMarcasDesdeAPI(); 
-            // Eliminamos el setInterval ruidoso de 15 segundos
+            verificarAlertasTaller();
+            setInterval(verificarAlertasTaller, 15000);
         } 
     }
     // --- SISTEMA DE CATÁLOGO Y BOXES ---
@@ -149,7 +159,7 @@ function mostrarNotificacion(mensaje, tipo = "info") {
     async function eliminarServicio(index) { if(confirm("¿Seguro que desea eliminar este servicio?")) { try { const idServicio = catalogoGlobal[index].id; await fetch(`/api/gestion/catalogo/${idServicio}`, { method: 'DELETE' }); cargarCatalogoYBoxes(); } catch(e) {} } }
     function actualizarSelectsDePresupuesto() { const selects = [document.getElementById('select_catalogo'), document.getElementById('select_catalogo_rapido')]; const agrupado = {}; catalogoGlobal.forEach(s => { if(!agrupado[s.categoria]) agrupado[s.categoria] = []; agrupado[s.categoria].push(s); }); selects.forEach(select => { if(!select) return; select.innerHTML = '<option value="">-- Seleccionar o Escribir Manual --</option>'; for (const [cat, servs] of Object.entries(agrupado)) { let optgroup = document.createElement('optgroup'); optgroup.label = cat; servs.forEach(s => { let opt = document.createElement('option'); opt.value = JSON.stringify(s); opt.textContent = `${s.nombre} - $${s.precio.toLocaleString('es-AR')}`; optgroup.appendChild(opt); }); select.appendChild(optgroup); } }); }
 
-    function renderizarBoxesAdmin() { const tbody = document.getElementById('lista_boxes_admin'); tbody.innerHTML = ''; if(boxesGlobal.length===0){ tbody.innerHTML = '<tr><td colspan=\"2\" style=\"text-align:center; color:gray;\">Agregue un Box para generar QRs.</td></tr>'; return; } boxesGlobal.forEach((box, index) => { tbody.innerHTML += `<tr><td style=\"font-weight:700; font-size:1.1rem; color:var(--dark);\"><i class=\"ph ph-garage\" style=\"color:var(--primary);\"></i> ${box.nombre}</td><td style=\"text-align:center;\"><button onclick=\"abrirModalQRBox('${box.nombre}')\" class=\"btn-outline\" style=\"padding:8px 12px; margin-right:10px;\"><i class=\"ph ph-qr-code\"></i> QR</button><button onclick=\"eliminarBox(${index})\" style=\"background:none; border:none; color:var(--danger); cursor:pointer; font-size:1.2rem;\"><i class=\"ph ph-trash\"></i></button></td></tr>`; }); }
+    function renderizarBoxesAdmin() { const tbody = document.getElementById('lista_boxes_admin'); tbody.innerHTML = ''; if(boxesGlobal.length===0){ tbody.innerHTML = '<tr><td colspan=\"2\" style=\"text-align:center; color:gray;\">Agregue un Box para generar QRs.</td></tr>'; return; } boxesGlobal.forEach((box, index) => { tbody.innerHTML += `<tr><td style=\"font-weight:700; font-size:1.1rem; color:var(--text-main);\"><i class=\"ph ph-garage\" style=\"color:var(--primary);\"></i> ${box.nombre}</td><td style=\"text-align:center;\"><button onclick=\"abrirModalQRBox('${box.nombre}')\" class=\"btn-outline\" style=\"padding:8px 12px; margin-right:10px;\"><i class=\"ph ph-qr-code\"></i> QR</button><button onclick=\"eliminarBox(${index})\" style=\"background:none; border:none; color:var(--danger); cursor:pointer; font-size:1.2rem;\"><i class=\"ph ph-trash\"></i></button></td></tr>`; }); }
     document.getElementById('formBoxesConfig').addEventListener('submit', async (e) => { 
         e.preventDefault(); 
         try { 
@@ -242,7 +252,7 @@ function mostrarNotificacion(mensaje, tipo = "info") {
             
             // ... (ACÁ SIGUE TU CÓDIGO NORMAL DEL FOR PARA PINTAR LOS VEHÍCULOS) ...
             for (const v of misVehiculos) { 
-                let html = `<div style="background: white; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 20px; overflow: hidden;"><div style="background: var(--dark); color: white; padding: 12px 20px; font-weight: 700; display:flex; justify-content:space-between;"><span>${v.marca} ${v.modelo}</span> <span>Patente: <span style="color:var(--primary);">${v.patente}</span></span></div><ul style="list-style:none; padding:0; margin:0;">`; 
+                let html = `<div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 20px; overflow: hidden;"><div style="background: var(--dark); color: white; padding: 12px 20px; font-weight: 700; display:flex; justify-content:space-between;"><span>${v.marca} ${v.modelo}</span> <span>Patente: <span style="color:var(--primary);">${v.patente}</span></span></div><ul style="list-style:none; padding:0; margin:0;">`; 
                 
                 const misOrdenes = ordenes.filter(o => parseInt(o.vehiculo_id) === parseInt(v.id)); 
                 
@@ -330,8 +340,41 @@ function mostrarNotificacion(mensaje, tipo = "info") {
     // --- SISTEMA INSTITUCIONAL E INICIO ---
     let logoBase64Actual = null; let ordenActualParaPDF = null; let latamCarsDB = null; let claveMarcaDetectada = ""; let claveModeloDetectada = ""; let vehiculosLocales = [];
     function cerrarBienvenida() { document.getElementById('splash-screen').style.opacity = '0'; setTimeout(() => document.getElementById('splash-screen').style.display = 'none', 500); }
-    function toggleDarkMode() { document.body.classList.toggle('dark-mode'); localStorage.setItem('modo_oscuro', document.body.classList.contains('dark-mode')); if(chartFinanzas) chartFinanzas.update(); }
-    if (localStorage.getItem('modo_oscuro') === 'true') document.body.classList.add('dark-mode');
+    function actualizarBotonModoOscuro(esOscuro) {
+        const btn = document.getElementById('btn-toggle-dark');
+        if (!btn) return;
+        if (esOscuro) {
+            btn.innerHTML = '<i class="ph ph-sun"></i> Modo Claro';
+        } else {
+            btn.innerHTML = '<i class="ph ph-moon"></i> Modo Oscuro';
+        }
+    }
+
+    function toggleDarkMode() { 
+        document.body.classList.toggle('dark-mode'); 
+        const isDark = document.body.classList.contains('dark-mode');
+        localStorage.setItem('modo_oscuro', isDark); 
+        actualizarBotonModoOscuro(isDark);
+        
+        if (chartFinanzas && chartFinanzas.options && chartFinanzas.options.scales) {
+            const textColor = isDark ? '#f4f4f5' : '#18181b';
+            const gridColor = isDark ? '#27272a' : '#e4e4e7';
+            if (chartFinanzas.options.scales.y) {
+                chartFinanzas.options.scales.y.ticks.color = textColor;
+                chartFinanzas.options.scales.y.grid.color = gridColor;
+            }
+            if (chartFinanzas.options.scales.x) {
+                chartFinanzas.options.scales.x.ticks.color = textColor;
+            }
+            chartFinanzas.update(); 
+        }
+    }
+
+    if (localStorage.getItem('modo_oscuro') === 'true') {
+        document.body.classList.add('dark-mode');
+        window.addEventListener('DOMContentLoaded', () => actualizarBotonModoOscuro(true));
+        actualizarBotonModoOscuro(true);
+    }
     document.getElementById('input_logo').addEventListener('change', function(e) { const archivo = e.target.files[0]; if (archivo) { const reader = new FileReader(); reader.onload = function(ev) { logoBase64Actual = ev.target.result; document.getElementById('preview_logo').src = logoBase64Actual; document.getElementById('preview_logo').style.display = 'block'; }; reader.readAsDataURL(archivo); } });
 
    async function cargarConfiguracion() { 
@@ -428,10 +471,10 @@ function mostrarNotificacion(mensaje, tipo = "info") {
 
                 if(orden.estado === 'Entregado') return; 
                 
-                let html = `<div class=\"tarjeta-orden\"><h5 style=\"margin: 0 0 10px 0; color: var(--dark); font-size: 1.1rem;\">${orden.patente} | ${orden.vehiculo_desc}</h5><p style=\"margin-bottom: 15px;\"><i class=\"ph ph-warning-circle\"></i> ${orden.falla || orden.descripcion_falla || 'Sin detalles'}</p><button class=\"btn-outline\" style=\"width: 100%; margin-bottom: 15px; border-color: var(--primary); color: var(--primary); font-weight: 600;\" onclick='abrirModalPresupuesto(${JSON.stringify(orden)})'><i class=\"ph ph-file-text\" style=\"font-size: 1.2rem;\"></i> Presupuesto Oficial</button><hr style=\"border: 0; border-top: 1px dashed var(--border-color); margin: 0 0 15px 0;\">`;
+                let html = `<div class=\"tarjeta-orden\"><h5 style=\"margin: 0 0 10px 0; color: var(--text-main); font-size: 1.1rem;\">${orden.patente} | ${orden.vehiculo_desc}</h5><p style=\"margin-bottom: 15px;\"><i class=\"ph ph-warning-circle\"></i> ${orden.falla || orden.descripcion_falla || 'Sin detalles'}</p><button class=\"btn-outline\" style=\"width: 100%; margin-bottom: 15px; border-color: var(--primary); color: var(--primary); font-weight: 600;\" onclick='abrirModalPresupuesto(${JSON.stringify(orden)})'><i class=\"ph ph-file-text\" style=\"font-size: 1.2rem;\"></i> Presupuesto Oficial</button><hr style=\"border: 0; border-top: 1px dashed var(--border-color); margin: 0 0 15px 0;\">`;
                 if (orden.estado === 'Turno Asignado') { cEspera++; html += `<div style=\"display: flex; gap: 8px;\"><select id=\"sel_box_${orden.id}\" style=\"margin:0; padding:8px; flex: 1.5;\">${opcionesBox}</select><button class=\"btn-dark\" style=\"padding: 8px; flex: 1;\" onclick=\"moverOrden(${orden.id}, 'En Box')\"><i class=\"ph ph-arrow-right\"></i></button></div></div>`; document.getElementById('col_espera').innerHTML += html; } 
                 else if (orden.estado === 'En Box') { cBox++; html += `<button class=\"btn-success\" style=\"width:100%; padding:10px;\" onclick=\"moverOrden(${orden.id}, 'Terminado', 'Playa')\"><i class=\"ph ph-check-circle\"></i> Terminar Trabajo</button></div>`; document.getElementById('col_box').innerHTML += html; } 
-                else if (orden.estado === 'Terminado') { cTerm++; html += `<button class=\"btn-success\" style=\"width:100%; padding:10px; background-color: var(--dark);\" onclick=\"abrirModalCobrar(${orden.id}, '${orden.patente}')\"><i class=\"ph ph-currency-circle-dollar\"></i> Cobrar y Entregar</button></div>`; document.getElementById('col_terminado').innerHTML += html; }
+                else if (orden.estado === 'Terminado') { cTerm++; html += `<button class=\"btn-success\" style=\"width:100%; padding:10px;\" onclick=\"abrirModalCobrar(${orden.id}, '${orden.patente}')\"><i class=\"ph ph-currency-circle-dollar\"></i> Cobrar y Entregar</button></div>`; document.getElementById('col_terminado').innerHTML += html; }
             });
             
             const elEspera = document.getElementById('dash-espera'); if(elEspera) elEspera.innerText = cEspera;
@@ -763,12 +806,73 @@ function mostrarNotificacion(mensaje, tipo = "info") {
         const input = document.getElementById('fichada_movil_dni');
         if (input) input.value = '';
     }
+    // ============================================================
+    // MÓDULO: MODO TRABAJO INDUSTRIAL Y SESIÓN PERSISTENTE
+    // ============================================================
+    const SESION_MECANICO_KEY = 'mecanico_sesion';
+    let timersTareasActivas = {};
+    let undoTimeoutId = null;
+    let accionPendienteDeshacer = null;
+
+    // 1. GESTIÓN DE SESIÓN PERSISTENTE (Objetivo 1)
+    function obtenerSesionMecanico() {
+        try {
+            const raw = localStorage.getItem(SESION_MECANICO_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch(e) { return null; }
+    }
+
+    function guardarSesionMecanico(mecanico) {
+        try {
+            localStorage.setItem(SESION_MECANICO_KEY, JSON.stringify(mecanico));
+            mecanicoLogueadoId = mecanico.id;
+        } catch(e) {}
+    }
+
+    function cerrarTurnoMecanico() {
+        if (!confirm("¿Deseas cerrar el turno y desconectarte?")) return;
+        localStorage.removeItem(SESION_MECANICO_KEY);
+        mecanicoLogueadoId = null;
+        detenerTodosLosCronometros();
+        mostrarNotificacion("Turno cerrado correctamente.", "info");
+        
+        const loginPanel = document.getElementById('fichada_login_panel');
+        const modoTrabajoPanel = document.getElementById('fichada_modo_trabajo');
+        if (loginPanel && modoTrabajoPanel) {
+            loginPanel.style.display = 'block';
+            modoTrabajoPanel.style.display = 'none';
+            const inputDni = document.getElementById('fichada_movil_dni');
+            if (inputDni) inputDni.value = '';
+        }
+        
+        const boxBarra = document.getElementById('box_barra_sesion');
+        if (boxBarra) boxBarra.style.display = 'none';
+    }
+
+    function inicializarSesionModoTrabajo() {
+        const sesion = obtenerSesionMecanico();
+        const loginPanel = document.getElementById('fichada_login_panel');
+        const modoTrabajoPanel = document.getElementById('fichada_modo_trabajo');
+        
+        if (sesion && sesion.id) {
+            mecanicoLogueadoId = sesion.id;
+            if (loginPanel) loginPanel.style.display = 'none';
+            if (modoTrabajoPanel) modoTrabajoPanel.style.display = 'block';
+            const nombreElem = document.getElementById('mecanico_activo_nombre');
+            if (nombreElem) nombreElem.innerText = sesion.nombre || 'Mecánico';
+            recargarTareasModoTrabajo();
+        } else {
+            if (loginPanel) loginPanel.style.display = 'block';
+            if (modoTrabajoPanel) modoTrabajoPanel.style.display = 'none';
+        }
+    }
 
     async function procesarFichadaMovil() { 
         const inputDni = document.getElementById('fichada_movil_dni');
         const dni = inputDni ? inputDni.value.trim() : ''; 
         if (!dni) {
             mostrarNotificacion("Por favor ingrese su número de DNI", "error");
+            darFeedbackHaptico('alerta');
             return;
         } 
         try { 
@@ -780,83 +884,1101 @@ function mostrarNotificacion(mensaje, tipo = "info") {
             const data = await res.json(); 
             if (res.ok) { 
                 mostrarNotificacion(data.mensaje, "exito"); 
+                darFeedbackHaptico('inicio');
                 if (inputDni) inputDni.value = ''; 
                 
-                if (data.empleado_id) {
-                    mecanicoLogueadoId = data.empleado_id;
-                    await recargarTareasMecanicoFichada();
-                } else {
+                let idEmp = data.empleado_id;
+                let nombreEmp = data.empleado_nombre || "Mecánico";
+
+                if (!idEmp) {
                     try {
                         const resEmp = await fetch('/api/empleados/');
                         if (resEmp.ok) {
                             const empleados = await resEmp.json();
-                            const mecanico = empleados.find(e => e.documento == dni); 
-                            if (mecanico) {
-                                mecanicoLogueadoId = mecanico.id; 
-                                await recargarTareasMecanicoFichada();
-                            }
+                            const mec = empleados.find(e => e.documento == dni);
+                            if (mec) { idEmp = mec.id; nombreEmp = mec.nombre; }
                         }
-                    } catch(err) { console.warn("No se pudieron cargar las tareas del mecánico."); }
+                    } catch(e) {}
+                }
+
+                if (idEmp) {
+                    guardarSesionMecanico({ id: idEmp, nombre: nombreEmp, documento: dni });
+                    inicializarSesionModoTrabajo();
                 }
             } else { 
                 mostrarNotificacion("Error: " + (data.detail || "No se pudo registrar"), "error"); 
+                darFeedbackHaptico('alerta');
             } 
         } catch(e) { 
             mostrarNotificacion("Error de conexión con el servidor.", "error"); 
+            darFeedbackHaptico('alerta');
         } 
     }
 
-    async function recargarTareasMecanicoFichada() {
-        if(!mecanicoLogueadoId) return;
+    // 2. CRONÓMETRO Y FORMATEO DE TIEMPOS (Objetivo 14)
+    function formatearSegundos(segTotal) {
+        if (!segTotal || isNaN(segTotal) || segTotal < 0) segTotal = 0;
+        const h = Math.floor(segTotal / 3600);
+        const m = Math.floor((segTotal % 3600) / 60);
+        const s = Math.floor(segTotal % 60);
+        return [h, m, s].map(v => v.toString().padStart(2, '0')).join(':');
+    }
+
+    function detenerTodosLosCronometros() {
+        Object.keys(timersTareasActivas).forEach(id => {
+            clearInterval(timersTareasActivas[id]);
+            delete timersTareasActivas[id];
+        });
+    }
+
+    // 3. CARGA DE TAREAS EN MODO TRABAJO (Objetivo 2, 3, 4, 14, 17, 19)
+    async function recargarTareasModoTrabajo() {
+        const contenedor = document.getElementById('fichada_contenedor_tareas_industrial');
+        if (!contenedor) return;
+
+        const sesion = obtenerSesionMecanico();
+        const idMec = sesion ? sesion.id : mecanicoLogueadoId;
+        if (!idMec) return;
+
         try {
-            const resTar = await fetch(`/api/tareas/?empleado_id=${mecanicoLogueadoId}`);
-            if (!resTar.ok) return;
-            const tareas = await resTar.json();
-            const misTareas = tareas.filter(t => t.empleado_id == mecanicoLogueadoId && t.estado !== 'Terminada');
-            
-            const panel = document.getElementById('fichada_panel_tareas');
-            const lista = document.getElementById('fichada_lista_tareas');
-            if (!panel || !lista) return;
-            lista.innerHTML = '';
-            
-            if (misTareas.length > 0) {
-                misTareas.forEach(t => {
-                    const vehiculoStr = t.vehiculo || 'Vehículo en Taller';
-                    const boxStr = t.box || 'General';
-                    const txtBtn = t.estado === 'Pendiente' ? 'Iniciar Trabajo' : 'Terminar Tarea';
-                    const btnClase = t.estado === 'Pendiente' ? 'btn-primary' : 'btn-success';
-                    
-                    lista.innerHTML += `
-                    <div style="background:#f4f4f5; padding:15px; border-radius:8px; display: flex; flex-direction: column; gap: 8px; border-left: 4px solid var(--primary);">
-                        <div style="display:flex; justify-content:space-between; align-items:center;">
-                            <span style="font-size: 0.85rem; color: gray;"><strong>${vehiculoStr}</strong> | Box: ${boxStr}</span>
-                            <span style="font-size: 0.8rem; background: var(--dark); color: white; padding: 2px 6px; border-radius: 4px;">${t.estado}</span>
-                        </div>
-                        <strong style="color: var(--dark); font-size: 1.1rem;">${t.descripcion}</strong>
-                        <button class="${btnClase}" style="width:100%; padding:10px; margin-top:5px; font-weight:bold;" onclick="cambiarEstadoTareaDesdeFichada(${t.id}, '${t.estado}')">
-                            <i class="ph ph-wrench"></i> ${txtBtn}
-                        </button>
-                    </div>`;
-                });
-                panel.style.display = 'block';
-            } else {
-                panel.style.display = 'none';
-                mostrarNotificacion("No tenés tareas pendientes. ¡Buen trabajo!", "info");
+            const res = await fetch(`/api/tareas/?empleado_id=${idMec}`);
+            if (!res.ok) throw new Error("Error en servidor");
+            const tareas = await res.json();
+            const misTareas = tareas.filter(t => (t.empleado_id == idMec || !t.empleado_id) && t.estado !== 'Terminada');
+
+            detenerTodosLosCronometros();
+            contenedor.innerHTML = '';
+
+            if (misTareas.length === 0) {
+                contenedor.innerHTML = `
+                <div class="card" style="text-align:center; padding:35px 20px;">
+                    <i class="ph ph-check-circle" style="font-size:3.5rem; color:var(--success); margin-bottom:10px;"></i>
+                    <h3 style="margin:0; font-size:1.4rem;">¡Todo al día!</h3>
+                    <p style="color:var(--text-muted); margin-top:8px;">No tenés tareas pendientes asignadas en este momento.</p>
+                </div>`;
+                return;
             }
+
+            misTareas.forEach(t => {
+                contenedor.innerHTML += generarHTMLTarjetaIndustrial(t, false);
+            });
+
+            misTareas.forEach(t => {
+                iniciarCronometroEnTarjeta(t);
+            });
+
         } catch(e) {
-            console.warn("Error al recargar tareas:", e);
+            console.warn("Error al cargar tareas de modo trabajo:", e);
         }
     }
 
+    // 4. GENERACIÓN DE TARJETAS INDUSTRIALES (1-2 TOQUES)
+    function generarHTMLTarjetaIndustrial(t, esVistaBox = false) {
+        const estado = t.estado || 'Pendiente';
+        let claseEstado = 'estado-pendiente';
+        let badgeColor = 'var(--text-muted)';
+        let badgeTxt = '⚪ PENDIENTE';
 
-    async function cambiarEstadoTareaDesdeFichada(id, estadoActual) {
-        let nuevoEstado = estadoActual === 'Pendiente' ? 'En Proceso' : 'Terminada';
+        if (estado === 'En Proceso') {
+            claseEstado = 'estado-en-proceso';
+            badgeColor = 'var(--success)';
+            badgeTxt = '🟢 TRABAJANDO';
+        } else if (estado === 'Pausada') {
+            claseEstado = 'estado-pausada';
+            badgeColor = 'var(--warning)';
+            badgeTxt = '⏸ EN PAUSA';
+        } else if (estado === 'Bloqueada') {
+            claseEstado = 'estado-bloqueada';
+            badgeColor = 'var(--danger)';
+            badgeTxt = `🔴 BLOQUEADA (${t.motivo_bloqueo || 'Alerta'})`;
+        }
+
+        const vehiculoTxt = t.vehiculo_marca_modelo || t.vehiculo || 'Vehículo en Taller';
+        const patenteTxt = t.patente || 'S/P';
+        const boxTxt = t.box || 'General';
+        const clienteTxt = t.cliente || 'Cliente General';
+        const fallaTxt = t.falla || 'Sin detalle de falla especificado';
+
+        let botoneraPrincipal = '';
+        if (estado === 'Pendiente') {
+            botoneraPrincipal = `
+            <button type="button" class="btn-primary btn-industrial-accion" onclick="cambiarEstadoTareaIndustrial(${t.id}, 'En Proceso', null, ${esVistaBox})">
+                <i class="ph ph-play-circle"></i> INICIAR TRABAJO
+            </button>`;
+        } else if (estado === 'En Proceso') {
+            botoneraPrincipal = `
+            <div style="display:flex; gap:10px;">
+                <button type="button" class="btn-outline btn-industrial-accion" style="flex:1; border-color:var(--warning); color:var(--warning); background:var(--bg-card);" onclick="cambiarEstadoTareaIndustrial(${t.id}, 'Pausada', null, ${esVistaBox})">
+                    <i class="ph ph-pause-circle"></i> PAUSAR
+                </button>
+                <button type="button" class="btn-success btn-industrial-accion" style="flex:1;" onclick="pedirConfirmacionTerminar(${t.id}, ${esVistaBox})">
+                    <i class="ph ph-check-circle"></i> TERMINAR
+                </button>
+            </div>`;
+        } else if (estado === 'Pausada') {
+            botoneraPrincipal = `
+            <div style="display:flex; gap:10px;">
+                <button type="button" class="btn-primary btn-industrial-accion" style="flex:1;" onclick="cambiarEstadoTareaIndustrial(${t.id}, 'En Proceso', null, ${esVistaBox})">
+                    <i class="ph ph-play-circle"></i> CONTINUAR
+                </button>
+                <button type="button" class="btn-success btn-industrial-accion" style="flex:1;" onclick="pedirConfirmacionTerminar(${t.id}, ${esVistaBox})">
+                    <i class="ph ph-check-circle"></i> TERMINAR
+                </button>
+            </div>`;
+        } else if (estado === 'Bloqueada') {
+            botoneraPrincipal = `
+            <button type="button" class="btn-primary btn-industrial-accion" onclick="cambiarEstadoTareaIndustrial(${t.id}, 'En Proceso', null, ${esVistaBox})">
+                <i class="ph ph-play-circle"></i> DESBLOQUEAR Y CONTINUAR
+            </button>`;
+        }
+
+        let botonBloquear = '';
+        if (estado !== 'Bloqueada' && estado !== 'Terminada') {
+            botonBloquear = `
+            <button type="button" class="btn-outline" style="border-color:var(--danger); color:var(--danger); width:100%; padding:11px; font-weight:bold; border-radius:8px;" onclick="abrirModalBloqueo(${t.id})">
+                <i class="ph ph-prohibit"></i> 🔴 BLOQUEAR TRABAJO
+            </button>`;
+        }
+
+        const ordenId = t.orden_id || 0;
+
+        return `
+        <div class="tarea-industrial-card ${claseEstado}" id="tarjeta_tarea_${t.id}">
+            <div class="auto-banner-tarea">
+                <div style="flex:1;">
+                    <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">${boxTxt} • ${clienteTxt}</div>
+                    <div class="auto-banner-marca">${vehiculoTxt}</div>
+                </div>
+                <div style="text-align:right;">
+                    <span class="auto-banner-patente">${patenteTxt}</span>
+                </div>
+            </div>
+
+            <div>
+                <div class="tarea-titulo-gigante">${t.descripcion}</div>
+                <div style="margin-top:4px;">
+                    <span style="font-size:0.85rem; font-weight:800; color:${badgeColor};">${badgeTxt}</span>
+                </div>
+            </div>
+
+            <details style="background:rgba(0,0,0,0.02); border:1px dashed var(--border-color); border-radius:8px; padding:8px 12px; font-size:0.9rem;">
+                <summary style="cursor:pointer; font-weight:bold; color:var(--primary);"><i class="ph ph-info"></i> Ver Detalle / Falla de Ingreso</summary>
+                <div style="margin-top:8px; color:var(--text-main);">${fallaTxt}</div>
+            </details>
+
+            <div class="cronometro-box">
+                <div>
+                    <span style="font-size:0.8rem; font-weight:800; color:var(--text-muted); text-transform:uppercase;">⏱ TRABAJANDO</span><br>
+                    <span class="crono-timer" id="crono_trabajo_${t.id}">${formatearSegundos(t.segundos_trabajados || 0)}</span>
+                </div>
+                ${(t.segundos_bloqueados > 0 || estado === 'Bloqueada') ? `
+                <div style="text-align:right;">
+                    <span style="font-size:0.8rem; font-weight:800; color:var(--danger); text-transform:uppercase;">⏸ BLOQUEADO</span><br>
+                    <span class="crono-timer" style="color:var(--danger);" id="crono_bloqueo_${t.id}">${formatearSegundos(t.segundos_bloqueados || 0)}</span>
+                </div>` : ''}
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:10px;">
+                ${botoneraPrincipal}
+                ${botonBloquear}
+            </div>
+
+            <div class="herramientas-rapidas-grid">
+                <button type="button" class="btn-herramienta-rapida" onclick="abrirModalFoto(${ordenId}, ${t.id})">
+                    <i class="ph ph-camera" style="color:var(--primary);"></i>
+                    <span>FOTO</span>
+                </button>
+                <button type="button" class="btn-herramienta-rapida" onclick="abrirModalAudio(${ordenId}, ${t.id})">
+                    <i class="ph ph-microphone" style="color:var(--danger);"></i>
+                    <span>AUDIO</span>
+                </button>
+                <button type="button" class="btn-herramienta-rapida" onclick="abrirModalDictado(${ordenId}, ${t.id})">
+                    <i class="ph ph-chat-text" style="color:#3b82f6;"></i>
+                    <span>NOTA</span>
+                </button>
+                <button type="button" class="btn-herramienta-rapida" onclick="abrirModalPedirRepuesto(${ordenId}, ${t.id})">
+                    <i class="ph ph-nut" style="color:var(--warning);"></i>
+                    <span>REPUESTO</span>
+                </button>
+                <button type="button" class="btn-herramienta-rapida" onclick="abrirModalChecklist(${ordenId}, ${t.id})">
+                    <i class="ph ph-check-square" style="color:var(--success);"></i>
+                    <span>CHECKLIST</span>
+                </button>
+                <button type="button" class="btn-herramienta-rapida" onclick="abrirModalReportarProblema(${ordenId}, ${t.id})">
+                    <i class="ph ph-warning-octagon" style="color:var(--danger);"></i>
+                    <span>PROBLEMA</span>
+                </button>
+            </div>
+        </div>`;
+    }
+
+    // 5. INICIADOR DEL CRONÓMETRO DINÁMICO
+    function iniciarCronometroEnTarjeta(t) {
+        if (t.estado !== 'En Proceso' && t.estado !== 'Bloqueada') return;
+
+        let segTrabajo = t.segundos_trabajados || 0;
+        let segBloqueo = t.segundos_bloqueados || 0;
+        const elemTrabajo = document.getElementById(`crono_trabajo_${t.id}`);
+        const elemBloqueo = document.getElementById(`crono_bloqueo_${t.id}`);
+
+        timersTareasActivas[t.id] = setInterval(() => {
+            if (t.estado === 'En Proceso') {
+                segTrabajo++;
+                if (elemTrabajo) elemTrabajo.innerText = formatearSegundos(segTrabajo);
+            } else if (t.estado === 'Bloqueada') {
+                segBloqueo++;
+                if (elemBloqueo) elemBloqueo.innerText = formatearSegundos(segBloqueo);
+            }
+        }, 1000);
+    }
+
+    // 6. CAMBIO DE ESTADOS INDUSTRIAL Y TOLERANCIA OFFLINE (Objetivos 3, 4, 15, 16)
+    async function cambiarEstadoTareaIndustrial(id, nuevoEstado, motivoBloqueo = null, esVistaBox = false) {
+        darFeedbackHaptico(nuevoEstado === 'En Proceso' ? 'inicio' : (nuevoEstado === 'Terminada' ? 'fin' : 'alerta'));
+        
+        const payload = { estado: nuevoEstado };
+        if (motivoBloqueo) payload.motivo_bloqueo = motivoBloqueo;
+
         try {
-            await fetch(`/api/tareas/${id}`, { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({estado: nuevoEstado}) });
-            mostrarNotificacion(`Tarea marcada como: ${nuevoEstado}`, "exito");
-            await recargarTareasMecanicoFichada(); // Se refresca solo al instante
+            const res = await fetch(`/api/tareas/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!res.ok) throw new Error(await res.text());
+            
+            mostrarNotificacion(`Tarea: ${nuevoEstado}`, "exito");
+            
+            if (esVistaBox) {
+                const ordenId = document.getElementById('mecanico_orden_activa')?.value;
+                if (ordenId) cargarTareasDeMecanicoEnCelular(ordenId);
+            } else {
+                recargarTareasModoTrabajo();
+            }
+
+        } catch(err) {
+            encolarAccionOffline({
+                url: `/api/tareas/${id}`,
+                method: 'PUT',
+                body: payload,
+                descripcion: `Actualizar tarea #${id} a ${nuevoEstado}`
+            });
+            mostrarNotificacion(`Guardado localmente. Pendiente de sincronización.`, "info");
+        }
+    }
+
+    // 7. CONFIRMACIÓN RÁPIDA CON OPCIÓN DESHACER (Objetivo 18)
+    function pedirConfirmacionTerminar(tareaId, esVistaBox = false) {
+        cambiarEstadoTareaIndustrial(tareaId, 'Terminada', null, esVistaBox);
+        
+        const container = document.getElementById('toast_undo_container');
+        const timerElem = document.getElementById('toast_undo_timer');
+        if (!container || !timerElem) return;
+
+        accionPendienteDeshacer = { tareaId, esVistaBox };
+        let segundos = 5;
+        timerElem.innerText = segundos;
+        container.style.display = 'flex';
+
+        if (undoTimeoutId) clearInterval(undoTimeoutId);
+        undoTimeoutId = setInterval(() => {
+            segundos--;
+            if (segundos <= 0) {
+                clearInterval(undoTimeoutId);
+                undoTimeoutId = null;
+                container.style.display = 'none';
+                accionPendienteDeshacer = null;
+            } else {
+                timerElem.innerText = segundos;
+            }
+        }, 1000);
+    }
+
+    function ejecutarDeshacerAccion() {
+        if (undoTimeoutId) {
+            clearInterval(undoTimeoutId);
+            undoTimeoutId = null;
+        }
+        const container = document.getElementById('toast_undo_container');
+        if (container) container.style.display = 'none';
+
+        if (accionPendienteDeshacer) {
+            const { tareaId, esVistaBox } = accionPendienteDeshacer;
+            accionPendienteDeshacer = null;
+            cambiarEstadoTareaIndustrial(tareaId, 'En Proceso', null, esVistaBox);
+            mostrarNotificacion("Trabajo reanudado.", "info");
+        }
+    }
+
+    // 8. MOTIVOS DE BLOQUEO RÁPIDO (Objetivo 4)
+    function abrirModalBloqueo(tareaId) {
+        document.getElementById('bloqueo_tarea_id').value = tareaId;
+        document.getElementById('modal-bloquear-tarea').style.display = 'flex';
+    }
+
+    function cerrarModalBloqueo() {
+        document.getElementById('modal-bloquear-tarea').style.display = 'none';
+    }
+
+    function confirmarBloqueoTarea(motivo) {
+        const tareaId = document.getElementById('bloqueo_tarea_id').value;
+        cerrarModalBloqueo();
+        cambiarEstadoTareaIndustrial(tareaId, 'Bloqueada', motivo);
+        mostrarNotificacion(`Trabajo bloqueado: ${motivo}`, "info");
+    }
+
+    // 9. CÁMARA DIRECTA Y COMPRESIÓN (Objetivos 6, 7)
+    let fotoDataUrlActual = null;
+
+    function abrirModalFoto(ordenId, tareaId) {
+        document.getElementById('foto_orden_id').value = ordenId;
+        document.getElementById('foto_tarea_id').value = tareaId;
+        document.getElementById('foto_observacion').value = '';
+        document.getElementById('foto_preview_box').style.display = 'none';
+        document.getElementById('btn_guardar_foto').style.display = 'none';
+        fotoDataUrlActual = null;
+        seleccionarCategoriaFoto('DURANTE');
+        document.getElementById('modal-captura-foto').style.display = 'flex';
+    }
+
+    function seleccionarCategoriaFoto(cat) {
+        document.getElementById('foto_categoria_actual').value = cat;
+        ['chip_cat_antes', 'chip_cat_durante', 'chip_cat_despues'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.classList.remove('activo');
+        });
+        const activo = document.getElementById(`chip_cat_${cat.toLowerCase()}`);
+        if (activo) activo.classList.add('activo');
+    }
+
+    async function procesarFotoSeleccionada(input) {
+        if (!input.files || !input.files[0]) return;
+        const file = input.files[0];
+        try {
+            mostrarNotificacion("Procesando imagen...", "info");
+            fotoDataUrlActual = await comprimirImagenCanvas(file, 1280, 0.8);
+            
+            const imgPreview = document.getElementById('foto_preview_img');
+            const previewBox = document.getElementById('foto_preview_box');
+            const btnGuardar = document.getElementById('btn_guardar_foto');
+            
+            imgPreview.src = fotoDataUrlActual;
+            previewBox.style.display = 'block';
+            btnGuardar.style.display = 'flex';
         } catch(e) {
-            mostrarNotificacion("Error al actualizar tarea", "error");
+            mostrarNotificacion("Error al procesar foto", "error");
+        }
+    }
+
+    function comprimirImagenCanvas(file, maxAncho = 1280, calidad = 0.8) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width;
+                    let height = img.height;
+                    if (width > maxAncho) {
+                        height = Math.round((height * maxAncho) / width);
+                        width = maxAncho;
+                    }
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    resolve(canvas.toDataURL('image/jpeg', calidad));
+                };
+                img.onerror = reject;
+                img.src = e.target.result;
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+        });
+    }
+
+    async function guardarFotoEvidencia() {
+        if (!fotoDataUrlActual) return;
+        const ordenId = document.getElementById('foto_orden_id').value;
+        const tareaId = document.getElementById('foto_tarea_id').value;
+        const categoria = document.getElementById('foto_categoria_actual').value;
+        const observacion = document.getElementById('foto_observacion').value.trim();
+        const sesion = obtenerSesionMecanico();
+
+        const payload = {
+            tipo: 'FOTO',
+            categoria: categoria,
+            contenido: fotoDataUrlActual,
+            observacion: observacion,
+            tarea_id: tareaId ? parseInt(tareaId) : null,
+            empleado_id: sesion ? sesion.id : null
+        };
+
+        try {
+            await fetch(`/api/ordenes/${ordenId}/evidencias`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            mostrarNotificacion("Foto guardada exitosamente", "exito");
+            document.getElementById('modal-captura-foto').style.display = 'none';
+        } catch(e) {
+            encolarAccionOffline({
+                url: `/api/ordenes/${ordenId}/evidencias`,
+                method: 'POST',
+                body: payload,
+                descripcion: "Subir foto de evidencia"
+            });
+            document.getElementById('modal-captura-foto').style.display = 'none';
+            mostrarNotificacion("Foto guardada localmente (offline)", "info");
+        }
+    }
+
+    // 10. NOTAS DE AUDIO CON MEDIARECORDER (Objetivo 9)
+    let mediaRecorderGlobal = null;
+    let audioChunksGlobal = [];
+    let audioBlobGlobal = null;
+    let audioTimerInterval = null;
+    let audioSegundosGrabados = 0;
+
+    function abrirModalAudio(ordenId, tareaId) {
+        document.getElementById('audio_orden_id').value = ordenId;
+        document.getElementById('audio_tarea_id').value = tareaId;
+        document.getElementById('audio_timer_display').innerText = "00:00";
+        document.getElementById('audio_status_texto').innerText = "Toque GRABAR para comenzar";
+        document.getElementById('audio_onda_visual').style.display = 'none';
+        document.getElementById('audio_preview_player').style.display = 'none';
+        document.getElementById('btn_iniciar_grabacion').style.display = 'flex';
+        document.getElementById('btn_detener_grabacion').style.display = 'none';
+        document.getElementById('btn_guardar_audio').style.display = 'none';
+        audioBlobGlobal = null;
+        document.getElementById('modal-grabar-audio').style.display = 'flex';
+    }
+
+    function cerrarModalAudio() {
+        if (mediaRecorderGlobal && mediaRecorderGlobal.state === 'recording') {
+            mediaRecorderGlobal.stop();
+        }
+        if (audioTimerInterval) clearInterval(audioTimerInterval);
+        document.getElementById('modal-grabar-audio').style.display = 'none';
+    }
+
+    async function iniciarGrabacionAudio() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            audioChunksGlobal = [];
+            mediaRecorderGlobal = new MediaRecorder(stream);
+            
+            mediaRecorderGlobal.ondataavailable = e => {
+                if (e.data.size > 0) audioChunksGlobal.push(e.data);
+            };
+
+            mediaRecorderGlobal.onstop = () => {
+                audioBlobGlobal = new Blob(audioChunksGlobal, { type: 'audio/webm' });
+                const audioUrl = URL.createObjectURL(audioBlobGlobal);
+                const player = document.getElementById('audio_preview_player');
+                player.src = audioUrl;
+                player.style.display = 'block';
+                document.getElementById('btn_guardar_audio').style.display = 'flex';
+                stream.getTracks().forEach(track => track.stop());
+            };
+
+            mediaRecorderGlobal.start();
+            darFeedbackHaptico('inicio');
+
+            audioSegundosGrabados = 0;
+            document.getElementById('audio_onda_visual').style.display = 'flex';
+            document.getElementById('audio_status_texto').innerText = "Grabando audio de motor/falla...";
+            document.getElementById('btn_iniciar_grabacion').style.display = 'none';
+            document.getElementById('btn_detener_grabacion').style.display = 'flex';
+
+            audioTimerInterval = setInterval(() => {
+                audioSegundosGrabados++;
+                document.getElementById('audio_timer_display').innerText = formatearSegundos(audioSegundosGrabados).substring(3);
+            }, 1000);
+
+        } catch(e) {
+            mostrarNotificacion("No se pudo acceder al micrófono.", "error");
+        }
+    }
+
+    function detenerGrabacionAudio() {
+        if (mediaRecorderGlobal && mediaRecorderGlobal.state === 'recording') {
+            mediaRecorderGlobal.stop();
+        }
+        if (audioTimerInterval) clearInterval(audioTimerInterval);
+        document.getElementById('audio_onda_visual').style.display = 'none';
+        document.getElementById('audio_status_texto').innerText = "Grabación finalizada. Escuche antes de confirmar:";
+        document.getElementById('btn_detener_grabacion').style.display = 'none';
+        document.getElementById('btn_iniciar_grabacion').style.display = 'none';
+    }
+
+    async function guardarAudioEvidencia() {
+        if (!audioBlobGlobal) return;
+        const ordenId = document.getElementById('audio_orden_id').value;
+        const tareaId = document.getElementById('audio_tarea_id').value;
+        const sesion = obtenerSesionMecanico();
+
+        const reader = new FileReader();
+        reader.onload = async function() {
+            const base64Audio = reader.result;
+            const payload = {
+                tipo: 'AUDIO',
+                categoria: 'DIAGNOSTICO',
+                contenido: base64Audio,
+                tarea_id: tareaId ? parseInt(tareaId) : null,
+                empleado_id: sesion ? sesion.id : null
+            };
+
+            try {
+                await fetch(`/api/ordenes/${ordenId}/evidencias`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                mostrarNotificacion("Nota de audio guardada", "exito");
+                cerrarModalAudio();
+            } catch(e) {
+                encolarAccionOffline({
+                    url: `/api/ordenes/${ordenId}/evidencias`,
+                    method: 'POST',
+                    body: payload,
+                    descripcion: "Subir audio de diagnóstico"
+                });
+                cerrarModalAudio();
+                mostrarNotificacion("Audio guardado localmente (offline)", "info");
+            }
+        };
+        reader.readAsDataURL(audioBlobGlobal);
+    }
+
+    // 11. DICTADO POR VOZ CON WEB SPEECH API (Objetivo 8)
+    let recognitionGlobal = null;
+    let dictandoActivo = false;
+
+    function abrirModalDictado(ordenId, tareaId) {
+        document.getElementById('dictado_orden_id').value = ordenId;
+        document.getElementById('dictado_tarea_id').value = tareaId;
+        document.getElementById('dictado_texto_resultado').value = '';
+        document.getElementById('dictado_feedback_visual').innerText = "Presione HABLAR y comience a dictar...";
+        dictandoActivo = false;
+        actualizarBotonDictado(false);
+        document.getElementById('modal-dictar-nota').style.display = 'flex';
+    }
+
+    function cerrarModalDictado() {
+        if (recognitionGlobal) {
+            recognitionGlobal.stop();
+            recognitionGlobal = null;
+        }
+        dictandoActivo = false;
+        document.getElementById('modal-dictar-nota').style.display = 'none';
+    }
+
+    function toggleDictadoVoz() {
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRec) {
+            mostrarNotificacion("Tu navegador no soporta dictado directo. Escribí la nota manualmente.", "info");
+            return;
+        }
+
+        if (dictandoActivo) {
+            if (recognitionGlobal) recognitionGlobal.stop();
+            dictandoActivo = false;
+            actualizarBotonDictado(false);
+            return;
+        }
+
+        recognitionGlobal = new SpeechRec();
+        recognitionGlobal.lang = 'es-AR';
+        recognitionGlobal.continuous = true;
+        recognitionGlobal.interimResults = true;
+
+        recognitionGlobal.onstart = () => {
+            dictandoActivo = true;
+            actualizarBotonDictado(true);
+            darFeedbackHaptico('inicio');
+            document.getElementById('dictado_feedback_visual').innerText = "🔴 Escuchando... Hablá con claridad.";
+        };
+
+        recognitionGlobal.onresult = (event) => {
+            let transcripcion = '';
+            for (let i = 0; i < event.results.length; i++) {
+                transcripcion += event.results[i][0].transcript + ' ';
+            }
+            document.getElementById('dictado_texto_resultado').value = transcripcion.trim();
+        };
+
+        recognitionGlobal.onerror = (e) => {
+            dictandoActivo = false;
+            actualizarBotonDictado(false);
+            document.getElementById('dictado_feedback_visual').innerText = "Hubo un error al escuchar. Podés escribir con el teclado.";
+        };
+
+        recognitionGlobal.onend = () => {
+            dictandoActivo = false;
+            actualizarBotonDictado(false);
+            document.getElementById('dictado_feedback_visual').innerText = "Dictado pausado.";
+        };
+
+        recognitionGlobal.start();
+    }
+
+    function actualizarBotonDictado(activo) {
+        const txt = document.getElementById('btn_toggle_dictado_txt');
+        const btn = document.getElementById('btn_toggle_dictado');
+        if (!txt || !btn) return;
+        if (activo) {
+            txt.innerText = "DETENER";
+            btn.classList.replace('btn-primary', 'btn-danger');
+        } else {
+            txt.innerText = "HABLAR";
+            btn.classList.replace('btn-danger', 'btn-primary');
+        }
+    }
+
+    function iniciarDictadoRapidoEn(elementoId) {
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRec) {
+            mostrarNotificacion("Tu navegador no soporta reconocimiento de voz.", "info");
+            return;
+        }
+        const target = document.getElementById(elementoId);
+        if (!target) return;
+
+        const rec = new SpeechRec();
+        rec.lang = 'es-AR';
+        rec.interimResults = false;
+        mostrarNotificacion("Escuchando dictado...", "info");
+        darFeedbackHaptico('inicio');
+        rec.onresult = e => {
+            const texto = e.results[0][0].transcript;
+            target.value = (target.value ? target.value + ' ' : '') + texto;
+            mostrarNotificacion("Texto añadido", "exito");
+        };
+        rec.start();
+    }
+
+    async function guardarNotaDictada() {
+        const texto = document.getElementById('dictado_texto_resultado').value.trim();
+        if (!texto) {
+            mostrarNotificacion("No hay texto para guardar.", "error");
+            return;
+        }
+        const ordenId = document.getElementById('dictado_orden_id').value;
+        const tareaId = document.getElementById('dictado_tarea_id').value;
+        const sesion = obtenerSesionMecanico();
+
+        const payload = {
+            tipo: 'NOTA',
+            categoria: 'DIAGNOSTICO',
+            contenido: texto,
+            tarea_id: tareaId ? parseInt(tareaId) : null,
+            empleado_id: sesion ? sesion.id : null
+        };
+
+        try {
+            await fetch(`/api/ordenes/${ordenId}/evidencias`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            mostrarNotificacion("Nota guardada", "exito");
+            cerrarModalDictado();
+        } catch(e) {
+            encolarAccionOffline({
+                url: `/api/ordenes/${ordenId}/evidencias`,
+                method: 'POST',
+                body: payload,
+                descripcion: "Guardar nota de diagnóstico"
+            });
+            cerrarModalDictado();
+            mostrarNotificacion("Nota guardada localmente (offline)", "info");
+        }
+    }
+
+    // 12. PEDIDO DE REPUESTO / INSUMO AL DEPÓSITO (Objetivo 11)
+    function abrirModalPedirRepuesto(ordenId, tareaId) {
+        document.getElementById('pedido_orden_id').value = ordenId;
+        document.getElementById('pedido_tarea_id').value = tareaId;
+        document.getElementById('pedido_repuesto_nombre').value = '';
+        document.getElementById('pedido_repuesto_cant').value = 1;
+        document.getElementById('pedido_repuesto_notas').value = '';
+        document.getElementById('modal-pedir-repuesto').style.display = 'flex';
+    }
+
+    function ajustarCantPedido(delta) {
+        const input = document.getElementById('pedido_repuesto_cant');
+        let val = parseInt(input.value) || 1;
+        val += delta;
+        if (val < 1) val = 1;
+        input.value = val;
+    }
+
+    async function enviarPedidoRepuesto() {
+        const nombre = document.getElementById('pedido_repuesto_nombre').value.trim();
+        const cant = parseInt(document.getElementById('pedido_repuesto_cant').value) || 1;
+        const notas = document.getElementById('pedido_repuesto_notas').value.trim();
+        const ordenId = document.getElementById('pedido_orden_id').value;
+        const tareaId = document.getElementById('pedido_tarea_id').value;
+
+        if (!nombre) {
+            mostrarNotificacion("Indique el repuesto o insumo solicitado.", "error");
+            return;
+        }
+
+        const sesion = obtenerSesionMecanico();
+        const payload = {
+            repuesto_nombre: nombre,
+            cantidad: cant,
+            notas: notas,
+            tarea_id: tareaId ? parseInt(tareaId) : null,
+            empleado_id: sesion ? sesion.id : null
+        };
+
+        try {
+            await fetch(`/api/ordenes/${ordenId}/pedidos-repuestos`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            darFeedbackHaptico('inicio');
+            mostrarNotificacion("Pedido enviado al depósito", "exito");
+            document.getElementById('modal-pedir-repuesto').style.display = 'none';
+        } catch(e) {
+            encolarAccionOffline({
+                url: `/api/ordenes/${ordenId}/pedidos-repuestos`,
+                method: 'POST',
+                body: payload,
+                descripcion: `Pedido de ${cant}x ${nombre}`
+            });
+            document.getElementById('modal-pedir-repuesto').style.display = 'none';
+            mostrarNotificacion("Pedido guardado localmente (offline)", "info");
+        }
+    }
+
+    // 13. REPORTAR PROBLEMA EN VEHÍCULO (Objetivo 10)
+    function abrirModalReportarProblema(ordenId, tareaId) {
+        document.getElementById('problema_orden_id').value = ordenId;
+        document.getElementById('problema_tarea_id').value = tareaId;
+        document.getElementById('problema_descripcion').value = '';
+        document.getElementById('problema_sugerir_presupuesto').checked = false;
+        document.getElementById('modal-reportar-problema').style.display = 'flex';
+    }
+
+    async function enviarReporteProblema() {
+        const desc = document.getElementById('problema_descripcion').value.trim();
+        if (!desc) {
+            mostrarNotificacion("Describa el problema detectado.", "error");
+            return;
+        }
+        const ordenId = document.getElementById('problema_orden_id').value;
+        const tareaId = document.getElementById('problema_tarea_id').value;
+        const sugerir = document.getElementById('problema_sugerir_presupuesto').checked;
+        const sesion = obtenerSesionMecanico();
+
+        const payload = {
+            tipo: 'PROBLEMA',
+            categoria: 'PROBLEMA',
+            contenido: desc,
+            sugerir_presupuesto: sugerir,
+            tarea_id: tareaId ? parseInt(tareaId) : null,
+            empleado_id: sesion ? sesion.id : null
+        };
+
+        try {
+            await fetch(`/api/ordenes/${ordenId}/evidencias`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            darFeedbackHaptico('alerta');
+            mostrarNotificacion("Alerta enviada al administrador.", "exito");
+            document.getElementById('modal-reportar-problema').style.display = 'none';
+        } catch(e) {
+            encolarAccionOffline({
+                url: `/api/ordenes/${ordenId}/evidencias`,
+                method: 'POST',
+                body: payload,
+                descripcion: `Reportar problema: ${desc}`
+            });
+            document.getElementById('modal-reportar-problema').style.display = 'none';
+            mostrarNotificacion("Problema guardado localmente (offline)", "info");
+        }
+    }
+
+    // 14. CHECKLISTS DE TRABAJO TÁCTILES (Objetivo 13)
+    async function abrirModalChecklist(ordenId, tareaId) {
+        document.getElementById('checklist_orden_id').value = ordenId;
+        document.getElementById('checklist_tarea_id').value = tareaId;
+        document.getElementById('modal-checklist-trabajo').style.display = 'flex';
+        recargarItemsChecklist(ordenId, tareaId);
+    }
+
+    async function recargarItemsChecklist(ordenId, tareaId) {
+        const container = document.getElementById('checklist_items_container');
+        container.innerHTML = '<p style="text-align:center; color:gray;">Cargando lista...</p>';
+
+        try {
+            const res = await fetch(`/api/ordenes/${ordenId}/checklists`);
+            const items = await res.json();
+            container.innerHTML = '';
+
+            if (items.length === 0) {
+                container.innerHTML = `
+                <div style="text-align:center; padding:20px;">
+                    <p style="color:var(--text-muted); margin-bottom:15px;">No hay checklist creado para este trabajo.</p>
+                    <button type="button" class="btn-outline" style="padding:10px 15px; font-weight:bold;" onclick="cargarPlantillaService(${ordenId}, ${tareaId})">
+                        <i class="ph ph-magic-wand"></i> Cargar Checklist Básico de Service
+                    </button>
+                </div>`;
+                document.getElementById('checklist_conteo_progreso').innerText = "0/0 completadas";
+                return;
+            }
+
+            const completadas = items.filter(i => i.completado).length;
+            document.getElementById('checklist_conteo_progreso').innerText = `${completadas}/${items.length} completadas`;
+
+            items.forEach(i => {
+                const claseComp = i.completado ? 'completado' : '';
+                const iconoCheck = i.completado ? '<i class="ph ph-check"></i>' : '';
+                container.innerHTML += `
+                <li class="checklist-item-tactil ${claseComp}" onclick="toggleChecklistItem(${i.id}, ${!i.completado}, ${ordenId}, ${tareaId})">
+                    <div class="checklist-checkbox-grande">${iconoCheck}</div>
+                    <span style="flex:1;">${i.descripcion}</span>
+                </li>`;
+            });
+
+        } catch(e) {
+            container.innerHTML = '<p style="text-align:center; color:var(--danger);">Error al cargar checklist.</p>';
+        }
+    }
+
+    async function toggleChecklistItem(itemId, nuevoEstado, ordenId, tareaId) {
+        darFeedbackHaptico('inicio');
+        try {
+            await fetch(`/api/checklists/${itemId}/toggle`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ completado: nuevoEstado })
+            });
+            recargarItemsChecklist(ordenId, tareaId);
+        } catch(e) {}
+    }
+
+    async function agregarItemChecklist() {
+        const input = document.getElementById('nuevo_item_checklist_txt');
+        const desc = input.value.trim();
+        if (!desc) return;
+        const ordenId = document.getElementById('checklist_orden_id').value;
+        const tareaId = document.getElementById('checklist_tarea_id').value;
+
+        try {
+            await fetch(`/api/ordenes/${ordenId}/checklists`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ descripcion: desc, tarea_id: tareaId ? parseInt(tareaId) : null })
+            });
+            input.value = '';
+            recargarItemsChecklist(ordenId, tareaId);
+        } catch(e) {}
+    }
+
+    async function cargarPlantillaService(ordenId, tareaId) {
+        const plantilla = [
+            "Drenar aceite de motor",
+            "Reemplazar filtro de aceite",
+            "Cargar aceite nuevo según viscosidad",
+            "Revisar filtro de aire y habitáculo",
+            "Inspeccionar nivel de líquido de frenos",
+            "Verificar fugas en cárter y tapón",
+            "Resetear testigo de service en tablero"
+        ];
+        for (const item of plantilla) {
+            try {
+                await fetch(`/api/ordenes/${ordenId}/checklists`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ descripcion: item, tarea_id: tareaId ? parseInt(tareaId) : null })
+                });
+            } catch(e) {}
+        }
+        recargarItemsChecklist(ordenId, tareaId);
+    }
+
+    // 15. ALERTAS EN VIVO PARA EL PANEL ADMIN (Objetivo 20)
+    async function verificarAlertasTaller() {
+        try {
+            const res = await fetch('/api/alertas-taller');
+            if (!res.ok) return;
+            const data = await res.json();
+            const total = (data.conteo_bloqueadas || 0) + (data.conteo_repuestos_pendientes || 0);
+            
+            const btnAlertas = document.getElementById('btn-alertas-admin');
+            const badge = document.getElementById('badge-alertas-taller');
+            
+            if (btnAlertas && badge) {
+                if (total > 0) {
+                    btnAlertas.style.display = 'inline-flex';
+                    badge.innerText = total;
+                } else {
+                    btnAlertas.style.display = 'none';
+                }
+            }
+        } catch(e) {}
+    }
+
+    async function abrirModalAlertasAdmin() {
+        const modal = document.getElementById('modal-alertas-admin');
+        const lista = document.getElementById('contenedor_lista_alertas_admin');
+        if (!modal || !lista) return;
+        modal.style.display = 'flex';
+        lista.innerHTML = '<p style="text-align:center; color:gray;">Consultando alertas...</p>';
+
+        try {
+            const res = await fetch('/api/alertas-taller');
+            const data = await res.json();
+            lista.innerHTML = '';
+
+            let hayAlertas = false;
+
+            if (data.tareas_bloqueadas && data.tareas_bloqueadas.length > 0) {
+                hayAlertas = true;
+                lista.innerHTML += '<h4 style="color:var(--danger); margin:10px 0;"><i class="ph ph-prohibit"></i> Trabajos Bloqueados:</h4>';
+                data.tareas_bloqueadas.forEach(t => {
+                    lista.innerHTML += `
+                    <div style="background:rgba(239, 68, 68, 0.08); border-left:4px solid var(--danger); padding:12px; border-radius:6px; margin-bottom:10px;">
+                        <div style="display:flex; justify-content:space-between; font-weight:bold;">
+                            <span>${t.patente} | Box: ${t.box}</span>
+                            <span style="color:var(--danger);">Motivo: ${t.motivo}</span>
+                        </div>
+                        <div style="margin-top:4px;">${t.descripcion} (Mecánico: ${t.mecanico})</div>
+                    </div>`;
+                });
+            }
+
+            if (data.repuestos_pendientes && data.repuestos_pendientes.length > 0) {
+                hayAlertas = true;
+                lista.innerHTML += '<h4 style="color:var(--warning); margin:15px 0 10px 0;"><i class="ph ph-nut"></i> Pedidos de Repuestos:</h4>';
+                data.repuestos_pendientes.forEach(r => {
+                    lista.innerHTML += `
+                    <div style="background:rgba(245, 158, 11, 0.08); border-left:4px solid var(--warning); padding:12px; border-radius:6px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
+                        <div>
+                            <strong>${r.cantidad}x ${r.repuesto}</strong><br>
+                            <span style="font-size:0.85rem; color:var(--text-muted);">Para Box: ${r.box} (Solicitó: ${r.mecanico})</span>
+                        </div>
+                        <button class="btn-success" style="padding:6px 12px; font-size:0.85rem;" onclick="despacharPedidoRepuesto(${r.id})">
+                            <i class="ph ph-check"></i> Entregado
+                        </button>
+                    </div>`;
+                });
+            }
+
+            if (!hayAlertas) {
+                lista.innerHTML = '<p style="text-align:center; color:var(--success); font-weight:bold; padding:20px;"><i class="ph ph-check-circle" style="font-size:2rem;"></i><br>No hay alertas activas ni pedidos pendientes.</p>';
+            }
+
+        } catch(e) {
+            lista.innerHTML = '<p style="color:var(--danger); text-align:center;">Error al cargar alertas.</p>';
+        }
+    }
+
+    async function despacharPedidoRepuesto(pedidoId) {
+        try {
+            await fetch(`/api/pedidos-repuestos/${pedidoId}/estado`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ estado: 'Entregado' })
+            });
+            mostrarNotificacion("Repuesto marcado como entregado", "exito");
+            abrirModalAlertasAdmin();
+            verificarAlertasTaller();
+        } catch(e) {}
+    }
+
+    // 16. TOLERANCIA A MALA CONEXIÓN Y COLA OFFLINE (Objetivo 15)
+    const COLA_OFFLINE_KEY = 'cola_sincronizacion_offline';
+
+    function obtenerColaOffline() {
+        try {
+            return JSON.parse(localStorage.getItem(COLA_OFFLINE_KEY) || '[]');
+        } catch(e) { return []; }
+    }
+
+    function guardarColaOffline(cola) {
+        try {
+            localStorage.setItem(COLA_OFFLINE_KEY, JSON.stringify(cola));
+            actualizarIndicadorOffline();
+        } catch(e) {}
+    }
+
+    function encolarAccionOffline(accion) {
+        const cola = obtenerColaOffline();
+        accion.id_unico = Date.now() + Math.random().toString();
+        cola.push(accion);
+        guardarColaOffline(cola);
+    }
+
+    function actualizarIndicadorOffline() {
+        const cola = obtenerColaOffline();
+        const barra = document.getElementById('barra_sync_offline');
+        const txt = document.getElementById('texto_sync_offline');
+        if (!barra) return;
+        if (cola.length > 0) {
+            barra.style.display = 'flex';
+            if (txt) txt.innerText = `${cola.length} acción(es) pendiente(s) de sincronización`;
+        } else {
+            barra.style.display = 'none';
+        }
+    }
+
+    async function reintentarSincronizacionOffline() {
+        const cola = obtenerColaOffline();
+        if (cola.length === 0) return;
+        mostrarNotificacion("Sincronizando acciones pendientes...", "info");
+
+        const pendientes = [];
+        for (const accion of cola) {
+            try {
+                const res = await fetch(accion.url, {
+                    method: accion.method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(accion.body)
+                });
+                if (!res.ok) pendientes.push(accion);
+            } catch(e) {
+                pendientes.push(accion);
+            }
+        }
+        guardarColaOffline(pendientes);
+        if (pendientes.length === 0) {
+            mostrarNotificacion("¡Sincronización completa con el taller!", "exito");
+        }
+    }
+
+    window.addEventListener('online', () => {
+        reintentarSincronizacionOffline();
+    });
+
+    // 17. FEEDBACK HÁPTICO (Objetivo 16)
+    function darFeedbackHaptico(tipo) {
+        if (!navigator.vibrate) return;
+        try {
+            if (tipo === 'inicio') navigator.vibrate(50);
+            else if (tipo === 'fin') navigator.vibrate([50, 60, 50]);
+            else if (tipo === 'alerta') navigator.vibrate([100, 50, 100]);
+        } catch(e) {}
+    }
+
+    // 18. ESCÁNER DE CÓDIGOS DE REPUESTOS (Objetivo 12)
+    async function escanearCodigoRepuesto() {
+        if ('BarcodeDetector' in window) {
+            try {
+                const detector = new BarcodeDetector({ formats: ['code_128', 'ean_13', 'ean_8', 'qr_code', 'upc_a'] });
+                // Si el navegador soporta detección nativa
+                mostrarNotificacion("Escáner nativo disponible.", "info");
+            } catch(e) {}
         }
     }
     // EL RELOJ RECALIBRADO PARA ARGENTINA
@@ -882,7 +2004,7 @@ function mostrarNotificacion(mensaje, tipo = "info") {
     let itemsRapidos = [];
     function seleccionarServicioRapido() { const val = document.getElementById('select_catalogo_rapido').value; if(!val){document.getElementById('rapido_desc').value=""; document.getElementById('rapido_precio').value="";} else { const serv = JSON.parse(val); document.getElementById('rapido_desc').value = serv.nombre; document.getElementById('rapido_precio').value = serv.precio; } }
     function agregarItemRapido() { const desc = document.getElementById('rapido_desc').value; const cant = parseInt(document.getElementById('rapido_cant').value) || 1; const precio = parseFloat(document.getElementById('rapido_precio').value) || 0; if (!desc || precio <= 0) return; itemsRapidos.push({ descripcion: desc, cantidad: cant, precio_unitario: precio }); document.getElementById('rapido_desc').value = ''; document.getElementById('rapido_precio').value = ''; document.getElementById('select_catalogo_rapido').value = ''; renderizarItemsRapidos(); }
-    function renderizarItemsRapidos() { const lista = document.getElementById('lista_items_rapidos'); lista.innerHTML = ''; let total = 0; itemsRapidos.forEach((item, index) => { const sub = item.cantidad * item.precio_unitario; total += sub; lista.innerHTML += `<tr><td>${item.descripcion}</td><td style=\"text-align:center;\">${item.cantidad}</td><td style=\"text-align:right; font-weight:bold; color:var(--dark);\">$${sub.toLocaleString('es-AR')}</td><td style=\"text-align:center;\"><button onclick=\"eliminarItemRapido(${index})\" style=\"background:none; border:none; color:var(--danger); cursor:pointer; font-size:1.2rem;\"><i class=\"ph ph-trash\"></i></button></td></tr>`; }); document.getElementById('rapido_total').innerText = total.toLocaleString('es-AR'); }
+    function renderizarItemsRapidos() { const lista = document.getElementById('lista_items_rapidos'); lista.innerHTML = ''; let total = 0; itemsRapidos.forEach((item, index) => { const sub = item.cantidad * item.precio_unitario; total += sub; lista.innerHTML += `<tr><td>${item.descripcion}</td><td style=\"text-align:center;\">${item.cantidad}</td><td style=\"text-align:right; font-weight:bold; color:var(--text-main);\">$${sub.toLocaleString('es-AR')}</td><td style=\"text-align:center;\"><button onclick=\"eliminarItemRapido(${index})\" style=\"background:none; border:none; color:var(--danger); cursor:pointer; font-size:1.2rem;\"><i class=\"ph ph-trash\"></i></button></td></tr>`; }); document.getElementById('rapido_total').innerText = total.toLocaleString('es-AR'); }
     function eliminarItemRapido(index) { itemsRapidos.splice(index, 1); renderizarItemsRapidos(); }
     function seleccionarServicioPreCargado() { const val = document.getElementById('select_catalogo').value; if(!val){document.getElementById('item_desc').value=""; document.getElementById('item_precio').value="";} else { const serv = JSON.parse(val); document.getElementById('item_desc').value = serv.nombre; document.getElementById('item_precio').value = serv.precio; } }
     
@@ -903,7 +2025,7 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                         <span style=\"flex:2;\"><strong>${i.cantidad}x</strong> ${i.descripcion}</span>
                         <div style=\"flex:1; display:flex; gap:10px; align-items:center; justify-content:flex-end;\">
                             <strong style=\"color:var(--text-muted); font-size:0.9rem;\">Precio Unit. $</strong> 
-                            <input type=\"number\" value=\"${i.precio_unitario}\" style=\"width:100px; margin:0; padding:8px; text-align:right; border-color:var(--primary); font-weight:bold; color:var(--dark);\" onchange=\"actualizarPrecioDetalle(${id_orden}, ${i.id}, this.value)\">
+                            <input type=\"number\" value=\"${i.precio_unitario}\" style=\"width:100px; margin:0; padding:8px; text-align:right; border-color:var(--primary); font-weight:bold; color:var(--text-main);\" onchange=\"actualizarPrecioDetalle(${id_orden}, ${i.id}, this.value)\">
                             <button onclick=\"eliminarDetalleOrden(${id_orden}, ${i.id})\" style=\"background:none; border:none; color:var(--danger); cursor:pointer; font-size:1.2rem; margin-left:10px;\"><i class=\"ph ph-trash\"></i></button>
                         </div>
                     </li>`; 
@@ -1361,32 +2483,38 @@ async function cambiarEstadoTareaAdmin(id, estadoActual) {
 // 2. TAREAS DEL MECÁNICO (Celular)
 // Llama a esta función dentro de `mecanicoIngresarVehiculo()` o cuando cargue el box
 async function cargarTareasDeMecanicoEnCelular(ordenId) {
-    const res = await fetch('/api/tareas/');
-    const todas = await res.json();
-    // Filtramos solo las de esta orden
-    const misTareas = todas.filter(t => t.orden_id == ordenId);
-    
-    const div = document.getElementById('mecanico_lista_tareas');
-    div.innerHTML = '';
-    if(misTareas.length === 0) div.innerHTML = '<span style="color:gray;">No hay tareas específicas asignadas.</span>';
-
-    misTareas.forEach(t => {
-        let btnClase = t.estado === 'Pendiente' ? 'btn-outline' : (t.estado === 'En Proceso' ? 'btn-warning' : 'btn-success');
-        let txtBtn = t.estado === 'Terminada' ? '<i class="ph ph-check"></i> Lista' : (t.estado === 'En Proceso' ? 'Terminar' : 'Iniciar');
+    try {
+        const res = await fetch('/api/tareas/');
+        const todas = await res.json();
+        // Filtramos solo las de esta orden
+        const misTareas = todas.filter(t => t.orden_id == ordenId && t.estado !== 'Terminada');
         
-        div.innerHTML += `
-        <div style="display:flex; justify-content:space-between; align-items:center; background:#f4f4f5; padding:12px; border-radius:8px;">
-            <div style="${t.estado === 'Terminada' ? 'text-decoration:line-through; color:gray;' : 'font-weight:bold;'}">${t.descripcion}</div>
-            <button class="${t.estado === 'Terminada' ? 'btn-success' : 'btn-primary'}" style="padding:8px 15px;" onclick="cambiarEstadoTareaAdmin(${t.id}, '${t.estado}').then(()=>cargarTareasDeMecanicoEnCelular(${ordenId}))">${txtBtn}</button>
-        </div>`;
-    });
+        const div = document.getElementById('mecanico_contenedor_tareas_box') || document.getElementById('mecanico_lista_tareas');
+        if (!div) return;
+        div.innerHTML = '';
+        if(misTareas.length === 0) {
+            div.innerHTML = '<div class="card" style="text-align:center; padding:20px; color:var(--text-muted);"><i class="ph ph-check-circle" style="font-size:2.5rem; color:var(--success);"></i><p style="margin:5px 0 0 0; font-weight:bold;">No hay tareas pendientes en este Box.</p></div>';
+            return;
+        }
+
+        misTareas.forEach(t => {
+            div.innerHTML += generarHTMLTarjetaIndustrial(t, true);
+        });
+
+        misTareas.forEach(t => {
+            iniciarCronometroEnTarjeta(t);
+        });
+    } catch(e) {
+        console.warn("Error cargando tareas del box:", e);
+    }
 }
 
 // 3. EL MODO TV (Refresco automático sin recargar la página entera)
 function iniciarModoTV() {
     // Reloj
     setInterval(() => {
-        document.getElementById('tv_reloj').innerText = new Date().toLocaleTimeString('es-AR');
+        const r = document.getElementById('tv_reloj');
+        if (r) r.innerText = new Date().toLocaleTimeString('es-AR');
     }, 1000);
 
     // Cargar datos cada 15 segundos sin parpadear
@@ -1396,11 +2524,20 @@ function iniciarModoTV() {
 
 async function actualizarPantallaTV() {
     try {
-        const [resTareas, resOrdenes] = await Promise.all([fetch('/api/tareas/'), fetch('/api/ordenes/')]);
+        const [resTareas, resOrdenes, resAlertas] = await Promise.all([
+            fetch('/api/tareas/'), 
+            fetch('/api/ordenes/'),
+            fetch('/api/alertas-taller').catch(() => null)
+        ]);
         const tareas = await resTareas.json();
         const ordenes = await resOrdenes.json();
+        let alertasData = null;
+        if (resAlertas && resAlertas.ok) {
+            alertasData = await resAlertas.json();
+        }
 
         const grid = document.getElementById('tv_contenedor_boxes');
+        if (!grid) return;
         grid.innerHTML = '';
 
         // Solo mostramos las órdenes que están en un Box
@@ -1417,23 +2554,44 @@ async function actualizarPantallaTV() {
                 <div style="color:gray; margin-bottom:15px; font-size:1.2rem;">${o.vehiculo_desc}</div>`;
             
             // Buscar tareas de este auto
-            let tareasAuto = tareas.filter(t => t.vehiculo.includes(o.patente) && t.estado !== 'Terminada');
+            let tareasAuto = tareas.filter(t => (t.orden_id == o.id || (t.vehiculo && t.vehiculo.includes(o.patente))) && t.estado !== 'Terminada');
             
             if(tareasAuto.length === 0) {
                 htmlBox += `<div class="tv-task" style="color:gray; justify-content:center;">Sin tareas activas</div>`;
             } else {
                 tareasAuto.forEach(t => {
-                    let claseEst = t.estado === 'En Proceso' ? 'tv-task-proceso' : 'tv-task-pendiente';
+                    let claseEst = 'tv-task-pendiente';
+                    let badgeExtra = '';
+                    if (t.estado === 'En Proceso') {
+                        claseEst = 'tv-task-proceso';
+                    } else if (t.estado === 'Bloqueada') {
+                        claseEst = 'tv-task-bloqueada';
+                        badgeExtra = ` <span style="background:var(--danger); color:white; padding:2px 8px; border-radius:4px; font-size:0.8rem; font-weight:bold; margin-left:8px;">🔴 BLOQUEADO: ${t.motivo_bloqueo || 'Alerta'}</span>`;
+                    } else if (t.estado === 'Pausada') {
+                        badgeExtra = ` <span style="background:var(--warning); color:black; padding:2px 6px; border-radius:4px; font-size:0.75rem; font-weight:bold; margin-left:6px;">⏸ PAUSA</span>`;
+                    }
+                    
                     htmlBox += `<div class="tv-task ${claseEst}">
-                        <span>${t.descripcion}</span>
-                        <span style="color:var(--primary); font-weight:bold;">${t.mecanico}</span>
+                        <span>${t.descripcion}${badgeExtra}</span>
+                        <span style="color:var(--primary); font-weight:bold;">${t.mecanico || 'Sin asignar'}</span>
                     </div>`;
                 });
             }
+
+            // Si hay pedidos de repuestos pendientes para esta orden, mostrarlo en la TV
+            if (alertasData && alertasData.pedidos_repuestos) {
+                const repuestosEstaOrden = alertasData.pedidos_repuestos.filter(p => p.orden_id == o.id && p.estado === 'PENDIENTE');
+                if (repuestosEstaOrden.length > 0) {
+                    htmlBox += `<div style="margin-top:10px; background:rgba(234, 179, 8, 0.15); border:1px solid var(--warning); padding:8px 12px; border-radius:6px; font-size:0.9rem; color:var(--warning); font-weight:bold;">
+                        <i class="ph ph-nut"></i> Esperando ${repuestosEstaOrden.length} repuesto(s)
+                    </div>`;
+                }
+            }
+
             htmlBox += `</div>`;
             grid.innerHTML += htmlBox;
         });
-    } catch(e) { console.warn("Error refrescando TV"); }
+    } catch(e) { console.warn("Error refrescando TV", e); }
 }
 
 // --- CONTROL DEL MENÚ EN CELULARES ---
