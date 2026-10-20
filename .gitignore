@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 taller.db
 .env
+*.exe
+*.log

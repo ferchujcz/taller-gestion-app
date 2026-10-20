@@ -1,5 +1,8 @@
 // Se ejecuta apenas intenta cargar la página
 document.addEventListener("DOMContentLoaded", function() {
+    const toastUndo = document.getElementById('toast_undo_container');
+    if (toastUndo) toastUndo.style.display = 'none';
+
     // Buscamos la llave de acceso en la memoria del navegador
     const tokenAcceso = localStorage.getItem("token");
     const urlParams = new URLSearchParams(window.location.search);
