@@ -54,6 +54,27 @@ def actualizar_orden(orden_id: int, datos: dict, db: Session = Depends(get_db), 
     return orden
 
 # 3. EL ENDPOINT DEL CÓDIGO QR (Lo usa el celular del mecánico)
+@router.get("/ordenes/qr-espera")
+def leer_qr_espera(db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    query = db.query(models.OrdenTrabajo).filter(
+        models.OrdenTrabajo.estado.in_(["Turno Asignado", "En Espera"])
+    )
+    if taller_actual and isinstance(taller_actual, int):
+        query = query.filter(models.OrdenTrabajo.taller_id == taller_actual)
+    ordenes = query.order_by(models.OrdenTrabajo.id.desc()).all()
+    resultado = []
+    for o in ordenes:
+        patente = o.vehiculo.patente if o.vehiculo else "S/D"
+        desc = f"{o.vehiculo.marca} {o.vehiculo.modelo}" if o.vehiculo else "Vehículo"
+        resultado.append({
+            "id": o.id,
+            "estado": o.estado,
+            "patente": patente,
+            "vehiculo_desc": desc,
+            "falla": o.descripcion_falla or "-"
+        })
+    return resultado
+
 @router.get("/ordenes/qr/{nombre_box}")
 def leer_qr_box(nombre_box: str, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
     query = db.query(models.OrdenTrabajo).filter(

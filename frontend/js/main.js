@@ -134,11 +134,14 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                     document.getElementById('mecanico_panel_trabajo').style.display = 'none'; 
                     const selectEspera = document.getElementById('mecanico_vehiculo_espera'); 
                     selectEspera.innerHTML = '<option value="">-- Seleccione el Vehículo --</option>'; 
+                    let listaEspera = ordenes.filter(o => o.estado === 'Turno Asignado' || o.estado === 'En Espera');
+                    if (!res.ok) {
+                        const resEsp = await fetch('/api/ordenes/qr-espera');
+                        if (resEsp.ok) listaEspera = await resEsp.json();
+                    }
                     let hayAutos = false; 
-                    ordenes.forEach(o => { 
-                        if (o.estado === 'Turno Asignado') { 
-                            hayAutos = true; selectEspera.innerHTML += `<option value="${o.id}">${o.patente} | ${o.vehiculo_desc} (${o.falla || o.descripcion_falla || '-'})</option>`; 
-                        } 
+                    listaEspera.forEach(o => { 
+                        hayAutos = true; selectEspera.innerHTML += `<option value="${o.id}">${o.patente} | ${o.vehiculo_desc} (${o.falla || o.descripcion_falla || '-'})</option>`; 
                     }); 
                     if(!hayAutos) selectEspera.innerHTML = '<option value="">(No hay autos en espera)</option>'; 
                 } 
