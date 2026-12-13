@@ -268,6 +268,17 @@ def actualizar_estado_tarea(tarea_id: int, datos: TareaUpdateEstado, db: Session
     tarea.estado = nuevo_estado
     tarea.ultimo_cambio_estado = ahora
     db.commit()
+
+    if nuevo_estado == 'Terminada' and tarea.orden_id:
+        tareas_orden = db.query(Tarea).filter(Tarea.orden_id == tarea.orden_id).all()
+        if tareas_orden and all(t.estado == 'Terminada' for t in tareas_orden):
+            orden = db.query(models.OrdenTrabajo).filter(models.OrdenTrabajo.id == tarea.orden_id).first()
+            if orden and orden.estado not in ('Terminado', 'Entregado'):
+                orden.estado = 'Terminado'
+                orden.ubicacion = 'Playa'
+                if not orden.fecha_terminado:
+                    orden.fecha_terminado = ahora
+                db.commit()
     db.refresh(tarea)
     return {
         "mensaje": f"Tarea marcada como {datos.estado}",

@@ -104,8 +104,24 @@ function mostrarNotificacion(mensaje, tipo = "info") {
 
             try { 
                 const res = await fetch('/api/ordenes/'); 
-                const ordenes = await res.json(); 
-                const ordenEnEsteBox = ordenes.find(o => o.estado === 'En Box' && o.ubicacion === boxAsignado); 
+                let ordenes = [];
+                if (res.ok) {
+                    const data = await res.json();
+                    if (Array.isArray(data)) ordenes = data;
+                }
+                let ordenEnEsteBox = ordenes.find(o => o.estado === 'En Box' && o.ubicacion === boxAsignado); 
+                if (!ordenEnEsteBox && !res.ok) {
+                    const resQr = await fetch(`/api/ordenes/qr/${encodeURIComponent(boxAsignado)}`);
+                    if (resQr.ok) {
+                        const dataQr = await resQr.json();
+                        ordenEnEsteBox = {
+                            id: dataQr.orden_id,
+                            patente: dataQr.patente,
+                            vehiculo_desc: dataQr.vehiculo,
+                            falla: dataQr.falla
+                        };
+                    }
+                }
                 if (ordenEnEsteBox) { 
                     document.getElementById('mecanico_panel_espera').style.display = 'none'; 
                     document.getElementById('mecanico_panel_trabajo').style.display = 'block'; 
@@ -281,12 +297,30 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                                 listaTrabajos = `<p style="margin-top: 10px; font-size: 0.85rem; color: gray; font-style: italic;">Sin trabajos anotados en el presupuesto.</p>`;
                             }
                         } catch(e) {}
+
+                        let htmlFotos = "";
+                        try {
+                            const resEv = await fetch(`/api/ordenes/${o.id}/evidencias`);
+                            if (resEv.ok) {
+                                const evidencias = await resEv.json();
+                                const fotos = evidencias.filter(ev => ev.tipo === 'foto' || (ev.contenido && ev.contenido.startsWith('data:image')));
+                                if (fotos.length > 0) {
+                                    htmlFotos = `<div style="margin-top: 10px;">
+                                        <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600;"><i class="ph ph-camera"></i> Evidencias de esta visita (${fechaFormateada}):</span>
+                                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">
+                                            ${fotos.map(f => `<img src="${f.contenido}" alt="Evidencia" style="width:70px; height:70px; object-fit:cover; border-radius:6px; border:1px solid var(--border-color); cursor:pointer;" onclick="window.open('${f.contenido}', '_blank')">`).join('')}
+                                        </div>
+                                    </div>`;
+                                }
+                            }
+                        } catch(e) {}
                         
                         html += `<li style="padding: 15px; border-bottom: 1px solid var(--border-color); display:flex; flex-direction:column; justify-content:center;">
                             <div style="display:flex; justify-content:space-between; width:100%;">
                                 <div><strong style="color:var(--text-main);">${descripcion_falla}</strong><br><span style="font-size:0.85rem; color:gray;">Fecha ingreso: ${fechaFormateada}</span></div>
                                 <div style="font-weight:700; ${colorEst}">${o.estado}</div>
                             </div>
+                            ${htmlFotos}
                             ${listaTrabajos}
                         </li>`; 
                     }
@@ -338,7 +372,21 @@ function mostrarNotificacion(mensaje, tipo = "info") {
         } catch(e) { mostrarNotificacion("Error al cargar el ítem.", "error"); }
     }
     async function cargarItemsMecanico(id_orden) { const res = await fetch(`/api/ordenes/${id_orden}/detalles`); const det = await res.json(); const lista = document.getElementById('mecanico_lista_items'); lista.innerHTML = ''; if(det.length === 0) lista.innerHTML = '<p style=\"color:gray; font-size:0.9rem;\">Sin trabajos anotados aún.</p>'; det.forEach(i => { lista.innerHTML += `<div class=\"mec-item\"><div class=\"mec-item-header\"><span>${i.descripcion}</span><span style=\"color:var(--primary);\">x${i.cantidad}</span></div></div>`; }); }
-    async function mecanicoTerminarTrabajo() { const idOrden = document.getElementById('mecanico_orden_activa').value; if(confirm("¿Seguro que terminaste de trabajar en este auto? Se sacará del box.")) { await fetch(`/api/ordenes/${idOrden}`, { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ estado: 'Terminado', ubicacion: 'Playa' }) }); mostrarNotificacion("Trabajo Terminado. El administrador fue notificado.", "exito"); detectarVistasMoviles(); } }
+    async function mecanicoTerminarTrabajo() { 
+        const idOrden = document.getElementById('mecanico_orden_activa').value; 
+        try {
+            const resChk = await fetch(`/api/ordenes/${idOrden}/checklists`);
+            if (resChk.ok) {
+                const items = await resChk.json();
+                const pendientes = items.filter(i => !i.completado);
+                if (pendientes.length > 0) {
+                    mostrarNotificacion(`Tenés ${pendientes.length} ítem(s) del checklist pendientes. Completalos antes de terminar.`, "error");
+                    return;
+                }
+            }
+        } catch(e) {}
+        if(confirm("¿Seguro que terminaste de trabajar en este auto? Se sacará del box.")) { await fetch(`/api/ordenes/${idOrden}`, { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ estado: 'Terminado', ubicacion: 'Playa' }) }); mostrarNotificacion("Trabajo Terminado. El administrador fue notificado.", "exito"); detectarVistasMoviles(); } 
+    }
 
     // --- SISTEMA INSTITUCIONAL E INICIO ---
     let logoBase64Actual = null; let ordenActualParaPDF = null; let latamCarsDB = null; let claveMarcaDetectada = ""; let claveModeloDetectada = ""; let vehiculosLocales = [];
@@ -853,10 +901,18 @@ function mostrarNotificacion(mensaje, tipo = "info") {
     }
 
     function inicializarSesionModoTrabajo() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const esFichada = urlParams.get('fichar') === 'true';
         const sesion = obtenerSesionMecanico();
         const loginPanel = document.getElementById('fichada_login_panel');
         const modoTrabajoPanel = document.getElementById('fichada_modo_trabajo');
         
+        if (esFichada) {
+            if (loginPanel) loginPanel.style.display = 'block';
+            if (modoTrabajoPanel) modoTrabajoPanel.style.display = 'none';
+            return;
+        }
+
         if (sesion && sesion.id) {
             mecanicoLogueadoId = sesion.id;
             if (loginPanel) loginPanel.style.display = 'none';
