@@ -37,8 +37,11 @@ def crear_orden(orden: schemas.OrdenTrabajoCreate, db: Session = Depends(get_db)
 
 # 2. Actualizar estado, mover de Box o Marcar como Terminado (TODO UNIFICADO)
 @router.put("/ordenes/{orden_id}")
-def actualizar_orden(orden_id: int, datos: dict, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
-    orden = db.query(models.OrdenTrabajo).filter(models.OrdenTrabajo.id == orden_id, models.OrdenTrabajo.taller_id == taller_actual).first()
+def actualizar_orden(orden_id: int, datos: dict, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    query = db.query(models.OrdenTrabajo).filter(models.OrdenTrabajo.id == orden_id)
+    if taller_actual and isinstance(taller_actual, int):
+        query = query.filter(models.OrdenTrabajo.taller_id == taller_actual)
+    orden = query.first()
     if not orden:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
     
@@ -77,8 +80,9 @@ def leer_qr_espera(db: Session = Depends(get_db), taller_actual: int = Depends(o
 
 @router.get("/ordenes/qr/{nombre_box}")
 def leer_qr_box(nombre_box: str, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    from sqlalchemy import func
     query = db.query(models.OrdenTrabajo).filter(
-        models.OrdenTrabajo.ubicacion == nombre_box,
+        func.lower(models.OrdenTrabajo.ubicacion) == nombre_box.strip().lower(),
         models.OrdenTrabajo.estado == "En Box"
     )
     if taller_actual and isinstance(taller_actual, int):

@@ -103,21 +103,21 @@ function mostrarNotificacion(mensaje, tipo = "info") {
             }
 
             try { 
-                const res = await fetch('/api/ordenes/'); 
+                const res = await fetch('/api/ordenes/', { cache: 'no-store' }); 
                 let ordenes = [];
                 if (res.ok) {
                     const data = await res.json();
                     if (Array.isArray(data)) ordenes = data;
                 }
-                let ordenEnEsteBox = ordenes.find(o => o.estado === 'En Box' && o.ubicacion === boxAsignado); 
-                if (!ordenEnEsteBox && !res.ok) {
-                    const resQr = await fetch(`/api/ordenes/qr/${encodeURIComponent(boxAsignado)}`);
+                let ordenEnEsteBox = ordenes.find(o => o.estado === 'En Box' && (o.ubicacion || '').trim().toLowerCase() === boxAsignado.trim().toLowerCase()); 
+                if (!ordenEnEsteBox) {
+                    const resQr = await fetch(`/api/ordenes/qr/${encodeURIComponent(boxAsignado)}`, { cache: 'no-store' });
                     if (resQr.ok) {
                         const dataQr = await resQr.json();
                         ordenEnEsteBox = {
-                            id: dataQr.orden_id,
+                            id: dataQr.orden_id || dataQr.id,
                             patente: dataQr.patente,
-                            vehiculo_desc: dataQr.vehiculo,
+                            vehiculo_desc: dataQr.vehiculo || dataQr.vehiculo_desc,
                             falla: dataQr.falla
                         };
                     }
@@ -151,7 +151,9 @@ function mostrarNotificacion(mensaje, tipo = "info") {
             document.getElementById('pantalla-fichada').style.display = 'flex'; 
             inicializarSesionModoTrabajo();
         } else { 
+            aplicarPermisosPorRol();
             cargarCatalogoYBoxes(); cargarConfiguracion(); cargarDatosGlobales(); cargarMarcasDesdeAPI(); 
+            cargarUsuariosAcceso();
             verificarAlertasTaller();
             setInterval(verificarAlertasTaller, 15000);
         } 
@@ -337,7 +339,27 @@ function mostrarNotificacion(mensaje, tipo = "info") {
     }
 
     // --- FLUJO DEL MECANICO ---
-    async function mecanicoIngresarVehiculo() { const idOrden = document.getElementById('mecanico_vehiculo_espera').value; const nombreBox = document.getElementById('mecanico_nombre_box').innerText; if(!idOrden) { mostrarNotificacion("Seleccione un vehículo.", "error"); return; } try { await fetch(`/api/ordenes/${idOrden}`, { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ estado: 'En Box', ubicacion: nombreBox }) }); detectarVistasMoviles(); } catch(e) {} }
+    async function mecanicoIngresarVehiculo() {
+        const idOrden = document.getElementById('mecanico_vehiculo_espera').value;
+        const nombreBox = document.getElementById('mecanico_nombre_box').innerText;
+        if (!idOrden) { mostrarNotificacion("Seleccione un vehículo.", "error"); return; }
+        try {
+            const res = await fetch(`/api/ordenes/${idOrden}`, {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ estado: 'En Box', ubicacion: nombreBox })
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                mostrarNotificacion(err.detail || "No se pudo ingresar el vehículo al box.", "error");
+                return;
+            }
+            mostrarNotificacion("Vehículo ingresado al box.", "exito");
+            await detectarVistasMoviles();
+        } catch(e) {
+            mostrarNotificacion("Error de conexión al ingresar el vehículo.", "error");
+        }
+    }
     async function mecanicoAgregarRepuesto() { 
         const idOrden = document.getElementById('mecanico_orden_activa').value; 
         const tipo = document.getElementById('mec_item_tipo').value;
@@ -388,7 +410,25 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                 }
             }
         } catch(e) {}
-        if(confirm("¿Seguro que terminaste de trabajar en este auto? Se sacará del box.")) { await fetch(`/api/ordenes/${idOrden}`, { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ estado: 'Terminado', ubicacion: 'Playa' }) }); mostrarNotificacion("Trabajo Terminado. El administrador fue notificado.", "exito"); detectarVistasMoviles(); } 
+        if(confirm("¿Seguro que terminaste de trabajar en este auto? Se sacará del box.")) {
+            try {
+                const res = await fetch(`/api/ordenes/${idOrden}`, {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ estado: 'Terminado', ubicacion: 'Playa' })
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    const msg = typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail || err || 'Error');
+                    mostrarNotificacion("Error al terminar: " + msg, "error");
+                    return;
+                }
+                mostrarNotificacion("Trabajo Terminado. El administrador fue notificado.", "exito");
+                await detectarVistasMoviles();
+            } catch(e) {
+                mostrarNotificacion("Error de conexión al terminar el trabajo.", "error");
+            }
+        } 
     }
 
     // --- SISTEMA INSTITUCIONAL E INICIO ---
@@ -912,19 +952,17 @@ function mostrarNotificacion(mensaje, tipo = "info") {
         
         if (esFichada) {
             if (loginPanel) loginPanel.style.display = 'block';
-            if (modoTrabajoPanel) modoTrabajoPanel.style.display = 'none';
-            return;
+        } else {
+            if (loginPanel) loginPanel.style.display = (sesion && sesion.id) ? 'none' : 'block';
         }
 
         if (sesion && sesion.id) {
             mecanicoLogueadoId = sesion.id;
-            if (loginPanel) loginPanel.style.display = 'none';
             if (modoTrabajoPanel) modoTrabajoPanel.style.display = 'block';
             const nombreElem = document.getElementById('mecanico_activo_nombre');
             if (nombreElem) nombreElem.innerText = sesion.nombre || 'Mecánico';
             recargarTareasModoTrabajo();
         } else {
-            if (loginPanel) loginPanel.style.display = 'block';
             if (modoTrabajoPanel) modoTrabajoPanel.style.display = 'none';
         }
     }
@@ -963,7 +1001,11 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                     } catch(e) {}
                 }
 
-                if (idEmp) {
+                if (data.mensaje && data.mensaje.toLowerCase().includes('salida')) {
+                    localStorage.removeItem(SESION_MECANICO_KEY);
+                    mecanicoLogueadoId = null;
+                    inicializarSesionModoTrabajo();
+                } else if (idEmp) {
                     guardarSesionMecanico({ id: idEmp, nombre: nombreEmp, documento: dni });
                     inicializarSesionModoTrabajo();
                 }
@@ -2540,17 +2582,21 @@ async function cargarTableroAdmin() {
         if (colProceso) colProceso.innerHTML = '';
         if (colTerminadas) colTerminadas.innerHTML = '';
 
+        const ordenesEntregadasIds = new Set(ordenes.filter(o => o.estado === 'Entregado').map(o => o.id));
+
         tareas.forEach(t => {
+            if (ordenesEntregadasIds.has(t.orden_id) || t.box === 'Entregado') return;
             let colorClase = t.estado === 'Terminada' ? 'terminada' : (t.estado === 'En Proceso' ? 'en-proceso' : (t.estado === 'Bloqueada' ? 'estado-bloqueada' : ''));
             let icono = t.estado === 'Terminada' ? 'check-circle' : 'wrench';
             let badgeBloqueo = t.estado === 'Bloqueada' ? `<span style="color:var(--danger); font-size:0.75rem; font-weight:bold; margin-left:5px;">[BLOQUEADA: ${t.motivo_bloqueo || 'Alerta'}]</span>` : '';
+            let btnMover = t.estado !== 'Terminada' ? `<button class="btn-outline" style="padding:4px 8px; font-size:0.8rem;" onclick="cambiarEstadoTareaAdmin(${t.id}, '${t.estado}')"><i class="ph ph-${icono}"></i> Mover</button>` : '';
             
             let card = `<div class="tarea-card ${colorClase}">
                 <div style="font-size:0.8rem; color:gray; margin-bottom:5px;"><strong>${t.vehiculo || 'Vehículo'}</strong> | Box: ${t.box || 'General'}${badgeBloqueo}</div>
                 <div style="font-weight:bold; margin-bottom:10px;">${t.descripcion}</div>
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span style="font-size:0.85rem; background:rgba(0,0,0,0.05); padding:3px 8px; border-radius:4px;"><i class="ph ph-user"></i> ${t.mecanico || 'Sin Asignar'}</span>
-                    <button class="btn-outline" style="padding:4px 8px; font-size:0.8rem;" onclick="cambiarEstadoTareaAdmin(${t.id}, '${t.estado}')"><i class="ph ph-${icono}"></i> Mover</button>
+                    ${btnMover}
                 </div>
             </div>`;
 
@@ -2909,5 +2955,74 @@ function iniciarDictadoPorVoz(idInput, idBoton = null) {
         recognition.start();
     } catch(err) {
         console.warn("Error al iniciar reconocimiento:", err);
+    }
+}
+
+function obtenerRolActual() {
+    try {
+        const token = localStorage.getItem("token");
+        if (!token) return "admin";
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        return (payload.rol || "admin").toLowerCase();
+    } catch(e) { return "admin"; }
+}
+
+function aplicarPermisosPorRol() {
+    const rol = obtenerRolActual();
+    if (rol === "admin" || rol === "dueño") return;
+
+    const restringidasRecepcion = ["finanzas", "config", "empleados", "gestion", "dashboard"];
+    const restringidasMecanico = ["finanzas", "config", "empleados", "gestion", "dashboard", "clientes", "presupuestos", "recepcion", "turnos"];
+    const ocultar = rol === "recepcionista" ? restringidasRecepcion : (rol === "mecanico" ? restringidasMecanico : []);
+
+    if (ocultar.length === 0) return;
+
+    document.querySelectorAll('.sidebar .menu-item').forEach(item => {
+        const onclickAttr = item.getAttribute('onclick') || '';
+        const match = onclickAttr.match(/cambiarSeccion\('([^']+)'/);
+        if (match && ocultar.includes(match[1])) {
+            item.style.display = 'none';
+        }
+    });
+
+    const primeraVisible = Array.from(document.querySelectorAll('.sidebar .menu-item')).find(i => i.style.display !== 'none');
+    if (primeraVisible) primeraVisible.click();
+}
+
+async function cargarUsuariosAcceso() {
+    const tbody = document.getElementById('lista-usuarios-acceso');
+    if (!tbody) return;
+    try {
+        const res = await fetch('/api/usuarios');
+        if (!res.ok) return;
+        const usuarios = await res.json();
+        tbody.innerHTML = '';
+        usuarios.forEach(u => {
+            tbody.innerHTML += `<tr><td>${u.email}</td><td><span style="font-weight:700; text-transform:uppercase;">${u.rol}</span></td></tr>`;
+        });
+    } catch(e) {}
+}
+
+async function crearUsuarioAcceso(e) {
+    e.preventDefault();
+    const email = document.getElementById('usr_email').value.trim();
+    const password = document.getElementById('usr_password').value;
+    const rol = document.getElementById('usr_rol').value.trim();
+    try {
+        const res = await fetch('/api/usuarios', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password, rol })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            mostrarNotificacion(data.detail || "No se pudo crear el usuario", "error");
+            return;
+        }
+        mostrarNotificacion(`Usuario ${data.email} (${data.rol}) creado.`, "exito");
+        document.getElementById('formUsuarioAcceso').reset();
+        cargarUsuariosAcceso();
+    } catch(err) {
+        mostrarNotificacion("Error de conexión al crear usuario.", "error");
     }
 }

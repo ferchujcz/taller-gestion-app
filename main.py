@@ -146,6 +146,37 @@ def iniciar_sesion(datos: LoginRequest, db: Session = Depends(get_db)):
         "taller_id": usuario.taller_id,
         "rol": usuario.rol
     }
+
+class UsuarioCreate(BaseModel):
+    email: str
+    password: str
+    rol: str = "mecanico"
+
+@app.get("/api/usuarios", tags=["Autenticación"])
+def listar_usuarios(db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    if not taller_actual or not isinstance(taller_actual, int):
+        return []
+    usuarios = db.query(Usuario).filter(Usuario.taller_id == taller_actual).all()
+    return [{"id": u.id, "email": u.email, "rol": u.rol} for u in usuarios]
+
+@app.post("/api/usuarios", tags=["Autenticación"])
+def crear_usuario_taller(datos: UsuarioCreate, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    if not taller_actual or not isinstance(taller_actual, int):
+        raise HTTPException(status_code=401, detail="Sesión requerida")
+    existente = db.query(Usuario).filter(Usuario.email == datos.email.strip()).first()
+    if existente:
+        raise HTTPException(status_code=400, detail="Ese correo ya está registrado")
+    rol_limpio = (datos.rol or "mecanico").strip().lower()
+    nuevo = Usuario(
+        email=datos.email.strip(),
+        password_hash=pwd_context.hash(datos.password),
+        rol=rol_limpio,
+        taller_id=taller_actual
+    )
+    db.add(nuevo)
+    db.commit()
+    db.refresh(nuevo)
+    return {"id": nuevo.id, "email": nuevo.email, "rol": nuevo.rol}
 # --- ESQUEMAS PARA INVENTARIO Y DEUDAS ---
 class InventarioCreate(BaseModel):
     codigo: str = ""

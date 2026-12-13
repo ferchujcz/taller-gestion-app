@@ -492,6 +492,29 @@
                             </div>
                         </div>
                     </div>
+                    <div class="row" style="margin-bottom: 25px;">
+                        <div class="col card" style="flex: 1;">
+                            <div class="card-header">Usuarios de Acceso y Roles <i class="ph ph-shield-check"></i></div>
+                            <form id="formUsuarioAcceso" onsubmit="crearUsuarioAcceso(event)">
+                                <label>Correo Electrónico</label><input type="email" id="usr_email" required placeholder="usuario@taller.com" style="width:100%; box-sizing:border-box;">
+                                <label>Contraseña</label><input type="password" id="usr_password" required placeholder="••••••••" style="width:100%; box-sizing:border-box;">
+                                <label>Rol (elegir o escribir otro)</label>
+                                <input type="text" id="usr_rol" list="lista_roles_sugeridos" required placeholder="admin / recepcionista / mecanico" style="width:100%; box-sizing:border-box;">
+                                <datalist id="lista_roles_sugeridos">
+                                    <option value="admin">
+                                    <option value="recepcionista">
+                                    <option value="mecanico">
+                                </datalist>
+                                <button type="submit" class="btn-primary" style="width: 100%; margin-top: 10px;"><i class="ph ph-user-circle-plus"></i> Crear Usuario de Acceso</button>
+                            </form>
+                        </div>
+                        <div class="col card" style="flex: 2;">
+                            <div class="card-header">Usuarios con Acceso al Sistema <i class="ph ph-key"></i></div>
+                            <div class="table-container">
+                                <table class="tabla-profesional"><thead><tr><th>Correo</th><th>Rol</th></tr></thead><tbody id="lista-usuarios-acceso"></tbody></table>
+                            </div>
+                        </div>
+                    </div>
                     
                     <div class="card">
                         <div class="card-header">Reporte Mensual de Horas Trabajadas <i class="ph ph-calendar-check"></i></div>
