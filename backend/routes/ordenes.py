@@ -134,9 +134,13 @@ def obtener_ordenes(db: Session = Depends(get_db), taller_actual: int = Depends(
 # =====================================================================
 
 @router.post("/ordenes/{orden_id}/detalles")
-def agregar_detalle(orden_id: int, datos: dict, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
+def agregar_detalle(orden_id: int, datos: dict, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    orden = db.query(models.OrdenTrabajo).filter(models.OrdenTrabajo.id == orden_id).first()
+    if not orden:
+        raise HTTPException(status_code=404, detail="Orden no encontrada")
+    taller_id_final = taller_actual if isinstance(taller_actual, int) else orden.taller_id
     nuevo_detalle = models.DetalleOrden(
-        taller_id=taller_actual,
+        taller_id=taller_id_final,
         orden_id=orden_id,
         descripcion=datos['descripcion'],
         cantidad=datos['cantidad'],
@@ -148,8 +152,11 @@ def agregar_detalle(orden_id: int, datos: dict, db: Session = Depends(get_db), t
     return nuevo_detalle
 
 @router.get("/ordenes/{orden_id}/detalles")
-def obtener_detalles(orden_id: int, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
-    return db.query(models.DetalleOrden).filter(models.DetalleOrden.orden_id == orden_id, models.DetalleOrden.taller_id == taller_actual).all()
+def obtener_detalles(orden_id: int, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_opcional)):
+    query = db.query(models.DetalleOrden).filter(models.DetalleOrden.orden_id == orden_id)
+    if taller_actual and isinstance(taller_actual, int):
+        query = query.filter(models.DetalleOrden.taller_id == taller_actual)
+    return query.all()
 
 @router.put("/ordenes/detalles/{detalle_id}")
 def actualizar_precio_detalle(detalle_id: int, datos: dict, db: Session = Depends(get_db), taller_actual: int = Depends(obtener_taller_actual)):
@@ -512,5 +519,12 @@ def obtener_alertas_taller(db: Session = Depends(get_db), taller_actual: int = D
             "cantidad": r.cantidad,
             "box": r.orden.ubicacion if r.orden else "General",
             "mecanico": r.empleado.nombre if r.empleado else "Mecánico"
-        } for r in repuestos_pendientes]
+        } for r in repuestos_pendientes],
+        "problemas_recientes": [{
+            "id": p.id,
+            "contenido": p.contenido,
+            "observacion": p.observacion,
+            "box": p.orden.ubicacion if p.orden else "General",
+            "patente": p.orden.vehiculo.patente if p.orden and p.orden.vehiculo else ""
+        } for p in problemas_recientes]
     }

@@ -115,7 +115,7 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                     if (resQr.ok) {
                         const dataQr = await resQr.json();
                         ordenEnEsteBox = {
-                            id: dataQr.orden_id || dataQr.id,
+                            id: dataQr.id_orden || dataQr.orden_id || dataQr.id,
                             patente: dataQr.patente,
                             vehiculo_desc: dataQr.vehiculo || dataQr.vehiculo_desc,
                             falla: dataQr.falla
@@ -125,7 +125,8 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                 if (ordenEnEsteBox) { 
                     document.getElementById('mecanico_panel_espera').style.display = 'none'; 
                     document.getElementById('mecanico_panel_trabajo').style.display = 'block'; 
-                    document.getElementById('mecanico_auto_trabajando').innerText = `${ordenEnEsteBox.patente} | ${ordenEnEsteBox.vehiculo_desc}`; 
+                    const fallaTexto = ordenEnEsteBox.falla || ordenEnEsteBox.descripcion_falla || 'Sin falla especificada';
+                    document.getElementById('mecanico_auto_trabajando').innerText = `${ordenEnEsteBox.patente} | ${ordenEnEsteBox.vehiculo_desc} — Falla: ${fallaTexto}`; 
                     document.getElementById('mecanico_orden_activa').value = ordenEnEsteBox.id; 
                     cargarItemsMecanico(ordenEnEsteBox.id);
                     cargarTareasDeMecanicoEnCelular(ordenEnEsteBox.id); 
@@ -320,11 +321,19 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                             }
                         } catch(e) {}
                         
+                        const infoIngreso = (o.nivel_combustible || o.detalles_ingreso)
+                            ? `<div style="margin-top:6px; font-size:0.82rem; color:var(--text-muted); background:rgba(0,0,0,0.03); padding:6px 10px; border-radius:6px;">
+                                ${o.nivel_combustible ? `<span><strong>Combustible:</strong> ${o.nivel_combustible}</span>` : ''}
+                                ${o.nivel_combustible && o.detalles_ingreso ? ' | ' : ''}
+                                ${o.detalles_ingreso ? `<span><strong>Detalles ingreso:</strong> ${o.detalles_ingreso}</span>` : ''}
+                               </div>`
+                            : '';
                         html += `<li style="padding: 15px; border-bottom: 1px solid var(--border-color); display:flex; flex-direction:column; justify-content:center;">
                             <div style="display:flex; justify-content:space-between; width:100%;">
                                 <div><strong style="color:var(--text-main);">${descripcion_falla}</strong><br><span style="font-size:0.85rem; color:gray;">Fecha ingreso: ${fechaFormateada}</span></div>
                                 <div style="font-weight:700; ${colorEst}">${o.estado}</div>
                             </div>
+                            ${infoIngreso}
                             ${htmlFotos}
                             ${listaTrabajos}
                         </li>`; 
@@ -1917,7 +1926,7 @@ function mostrarNotificacion(mensaje, tipo = "info") {
             const res = await fetch('/api/alertas-taller');
             if (!res.ok) return;
             const data = await res.json();
-            const total = (data.conteo_bloqueadas || 0) + (data.conteo_repuestos_pendientes || 0);
+            const total = (data.conteo_bloqueadas || 0) + (data.conteo_repuestos_pendientes || 0) + (data.conteo_problemas || 0);
             
             const btnAlertas = document.getElementById('btn-alertas-admin');
             const badge = document.getElementById('badge-alertas-taller');
@@ -1958,6 +1967,18 @@ function mostrarNotificacion(mensaje, tipo = "info") {
                             <span style="color:var(--danger);">Motivo: ${t.motivo}</span>
                         </div>
                         <div style="margin-top:4px;">${t.descripcion} (Mecánico: ${t.mecanico})</div>
+                    </div>`;
+                });
+            }
+
+            if (data.problemas_recientes && data.problemas_recientes.length > 0) {
+                hayAlertas = true;
+                lista.innerHTML += '<h4 style="color:var(--danger); margin:15px 0 10px 0;"><i class="ph ph-warning-circle"></i> Problemas Reportados:</h4>';
+                data.problemas_recientes.forEach(p => {
+                    lista.innerHTML += `
+                    <div style="background:rgba(239, 68, 68, 0.08); border-left:4px solid var(--danger); padding:12px; border-radius:6px; margin-bottom:10px;">
+                        <div style="font-weight:bold;">${p.patente || 'Vehículo'} | Box: ${p.box || 'General'}</div>
+                        <div style="margin-top:4px;">${p.contenido || p.observacion || 'Problema reportado'}</div>
                     </div>`;
                 });
             }
